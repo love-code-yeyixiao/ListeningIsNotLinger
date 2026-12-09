@@ -1,5 +1,7 @@
 # ListeningIsNotLinger（LINL）
 
+[![CI](https://github.com/love-code-yeyixiao/ListeningIsNotLinger/actions/workflows/ci.yml/badge.svg)](https://github.com/love-code-yeyixiao/ListeningIsNotLinger/actions/workflows/ci.yml)
+
 面向课堂英语听力播放的桌面程序：把听力文件夹、播放顺序、定时启动和课后续接串成一次可重复的听力流程。
 
 > Listening is not lingering. 听而不留，专注当下。
@@ -75,6 +77,17 @@ dotnet publish src\LINL\LINL.csproj -c Release -r win-x64 --self-contained false
 ```
 
 > 不要使用单文件发布：LibVLC 需要同目录下的 native 文件夹。
+
+## 持续集成
+
+`main` 推送和 Pull Request 会通过 GitHub Actions 自动执行：
+
+- 还原依赖、Release 构建
+- 运行全部单元测试
+- 发布 Windows x64 构建（依赖 .NET 10 Desktop Runtime）
+- 非 PR 推送会上传 `LINL-win-x64-<run>` 构建产物
+
+构建产物下载：进入仓库的 **Actions** → 选择对应运行 → 页面底部 **Artifacts**。
 
 ## 典型课堂流程
 

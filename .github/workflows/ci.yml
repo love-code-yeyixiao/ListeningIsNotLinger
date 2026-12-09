@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "true"
+
+jobs:
+  build-test:
+    name: Build, test and package
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up .NET 10
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "10.0.x"
+          cache: true
+          cache-dependency-path: |
+            **/*.csproj
+            NuGet.Config
+
+      - name: Restore
+        run: dotnet restore LINL.slnx
+
+      - name: Build
+        run: dotnet build LINL.slnx -c Release --no-restore
+
+      - name: Test
+        run: dotnet test tests/LINL.Tests/LINL.Tests.csproj -c Release --no-build --logger "console;verbosity=normal"
+
+      - name: Publish Windows x64
+        run: dotnet publish src/LINL/LINL.csproj -c Release -r win-x64 --self-contained false -o publish
+
+      - name: Trim non-x64 LibVLC binaries
+        shell: pwsh
+        run: |
+          Remove-Item publish/libvlc/win-arm64 -Recurse -Force -ErrorAction SilentlyContinue
+          Remove-Item publish/libvlc/win-x86 -Recurse -Force -ErrorAction SilentlyContinue
+
+      - name: Upload Windows x64 artifact
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: LINL-win-x64-${{ github.run_number }}
+          path: publish/
+          if-no-files-found: error
+          retention-days: 14
