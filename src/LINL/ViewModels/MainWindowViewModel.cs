@@ -1,0 +1,1383 @@
+﻿using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.Globalization;
+using Avalonia.Threading;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using LINL.Models;
+using LINL.Services;
+
+namespace LINL.ViewModels;
+
+public partial class MainWindowViewModel : ObservableObject, IDisposable
+{
+    private static readonly double[] SpeedOptions = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+    private static readonly int[] ReminderOptions = [1, 2, 3, 5];
+    private static readonly AfterPlayAction[] AfterActionOptions =
+    [
+        AfterPlayAction.None,
+        AfterPlayAction.OpenFolder,
+        AfterPlayAction.RunCommand,
+        AfterPlayAction.Shutdown,
+        AfterPlayAction.Restart
+    ];
+
+    private readonly SettingsStore _store = new();
+    private readonly AppSettings _settings;
+    private readonly AudioPlayer _player;
+    private readonly DispatcherTimer _timer;
+
+    private CancellationTokenSource? _replayCts;
+    private CancellationTokenSource? _finishCts;
+    private bool _finishing;
+    private bool _scheduleTriggered;
+    private bool _suppressReactions;
+    private bool _updatingPosition;
+    private bool _disposed;
+    private int _playsDone;
+    private bool _reminderShown;
+    private bool _syncingScheduleTimeText;
+    private int CurrentIndex = -1;
+
+    public MainWindowViewModel()
+    {
+        _settings = _store.Load();
+        _player = new AudioPlayer();
+        _player.PlaybackEnded += OnPlaybackEnded;
+        _player.PlaybackError += OnPlaybackError;
+
+        Tracks = new ObservableCollection<TrackItem>();
+        _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+        _timer.Tick += (_, _) => OnTimerTick();
+
+        _suppressReactions = true;
+        try
+        {
+            ActiveFolder = _settings.FolderPath;
+            NextFolder = _settings.NextFolderPath;
+            IncludeSubfolders = _settings.IncludeSubfolders;
+            ExcludePatterns = _settings.ExcludePatterns;
+            RepeatCountIndex = Math.Clamp(_settings.RepeatCount, 1, 3) - 1;
+            OrderModeIndex = _settings.OrderMode == (int)PlayOrderMode.Custom ? 1 : 0;
+            Volume = Math.Clamp(_settings.Volume, 0, 100);
+            SpeedIndex = IndexOfSpeed(_settings.Speed);
+            ReminderCountIndex = IndexOfReminder(_settings.ReminderFileCount);
+            AutoContinue = _settings.AutoContinue;
+            AfterActionIndex = Math.Clamp((int)_settings.AfterAction, 0, AfterActionOptions.Length - 1);
+            AfterActionArgument = _settings.AfterActionArgument;
+
+            var defaultSchedule = DateTime.Now.AddMinutes(5);
+            ScheduleDate = defaultSchedule.Date;
+            ScheduleTime = defaultSchedule.TimeOfDay;
+            if (_settings.ScheduledAt is { } savedSchedule)
+            {
+                var local = savedSchedule.ToLocalTime();
+                ScheduleDate = local.Date;
+                ScheduleTime = local.TimeOfDay;
+                if (_settings.ScheduleEnabled && savedSchedule > DateTimeOffset.Now)
+                    ScheduleEnabled = true;
+            }
+        }
+        finally
+        {
+            _suppressReactions = false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(ActiveFolder))
+            RefreshTracks(silent: true);
+
+        if (_player.InitializationError is not null)
+        {
+            AudioError = $"音频引擎初始化失败：{_player.InitializationError}";
+            Status = "音频引擎不可用，但仍可管理播放列表与定时设置。";
+        }
+        else
+        {
+            Status = Tracks.Count > 0
+                ? $"已载入 {Tracks.Count} 个音频，点击播放即可开始。"
+                : "就绪。选择听力文件夹后即可开始。";
+        }
+
+        _player.Volume = (int)Math.Round(Volume);
+        _player.Rate = (float)CurrentSpeed;
+        _timer.Start();
+    }
+
+    public ObservableCollection<TrackItem> Tracks { get; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(FolderDisplay))]
+    private string? _activeFolder;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(NextFolderDisplay))]
+    private string? _nextFolder;
+
+    [ObservableProperty]
+    private TrackItem? _selectedTrack;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(NowPlayingTitle), nameof(NowPlayingFolder))]
+    private TrackItem? _currentTrack;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PlayPauseGlyph), nameof(PlaybackStateText))]
+    private bool _isPlaying;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PlayPauseGlyph), nameof(PlaybackStateText))]
+    private bool _isPaused;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PlaybackStateText))]
+    private bool _isFolderCompleted;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsSidebarVisible))]
+    private bool _isPresentationMode;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(VolumeText))]
+    private double _volume = 80;
+
+    [ObservableProperty]
+    private bool _isMuted;
+
+    [ObservableProperty]
+    private double _positionSeconds;
+
+    [ObservableProperty]
+    private double _durationSeconds = 1;
+
+    [ObservableProperty]
+    private string _positionText = "00:00";
+
+    [ObservableProperty]
+    private string _durationText = "00:00";
+
+    [ObservableProperty]
+    private string _repeatProgressText = "单遍播放";
+
+    [ObservableProperty]
+    private int _speedIndex = 2;
+
+    [ObservableProperty]
+    private int _repeatCountIndex;
+
+    [ObservableProperty]
+    private int _orderModeIndex;
+
+    [ObservableProperty]
+    private bool _includeSubfolders;
+
+    [ObservableProperty]
+    private string _excludePatterns = string.Empty;
+
+    [ObservableProperty]
+    private int _reminderCountIndex = 1;
+
+    [ObservableProperty]
+    private bool _autoContinue = true;
+
+    [ObservableProperty]
+    private bool _scheduleEnabled;
+
+    [ObservableProperty]
+    private DateTime? _scheduleDate;
+
+    [ObservableProperty]
+    private TimeSpan? _scheduleTime;
+
+    [ObservableProperty]
+    private string _scheduleTimeText = "18:00";
+
+    [ObservableProperty]
+    private string _scheduleStatus = "未设置自动播放时间";
+
+    [ObservableProperty]
+    private string _clockText = DateTime.Now.ToString("HH:mm:ss");
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowAfterActionArgument), nameof(AfterActionArgumentHint))]
+    private int _afterActionIndex;
+
+    [ObservableProperty]
+    private string _afterActionArgument = string.Empty;
+
+    [ObservableProperty]
+    private bool _shutdownPending;
+
+    [ObservableProperty]
+    private string _status = "就绪";
+
+    [ObservableProperty]
+    private string _trackSummary = "尚未载入音频";
+
+    [ObservableProperty]
+    private bool _reminderVisible;
+
+    [ObservableProperty]
+    private string _reminderText = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasAudioError))]
+    private string? _audioError;
+
+    public string FolderDisplay => string.IsNullOrWhiteSpace(ActiveFolder) ? "尚未选择文件夹" : ActiveFolder;
+    public string NextFolderDisplay => string.IsNullOrWhiteSpace(NextFolder) ? "未设置接续文件夹" : NextFolder;
+    public string NowPlayingTitle => CurrentTrack?.Title ?? "还没有选择音频";
+    public string NowPlayingFolder => CurrentTrack is null
+        ? "等待开始"
+        : Path.GetFileName(Path.GetDirectoryName(CurrentTrack.FilePath)) ?? "当前文件夹";
+    public string PlayPauseGlyph => IsPlaying ? "❚❚" : "▶";
+    public string PlaybackStateText => IsPlaying ? "播放中" : IsPaused ? "已暂停" : IsFolderCompleted ? "已完成" : "待机";
+    public string VolumeText => $"{(int)Math.Round(Volume)}%";
+    public bool IsSidebarVisible => !IsPresentationMode;
+    public bool HasAudioError => !string.IsNullOrWhiteSpace(AudioError);
+    public bool ShowAfterActionArgument => AfterActionIndex is 1 or 2;
+    public string AfterActionArgumentHint => AfterActionIndex switch
+    {
+        1 => "可留空使用当前文件夹，或填写要打开的文件夹路径",
+        2 => "例如：notepad.exe D:\\通知.txt",
+        _ => string.Empty
+    };
+
+    public int RepeatCount => RepeatCountIndex + 1;
+    public double CurrentSpeed => SpeedOptions[Math.Clamp(SpeedIndex, 0, SpeedOptions.Length - 1)];
+    public int ReminderFileCount => ReminderOptions[Math.Clamp(ReminderCountIndex, 0, ReminderOptions.Length - 1)];
+    public AfterPlayAction SelectedAfterAction => AfterActionOptions[Math.Clamp(AfterActionIndex, 0, AfterActionOptions.Length - 1)];
+
+    public bool IsUserSeeking { get; set; }
+
+    partial void OnActiveFolderChanged(string? value)
+    {
+        OnPropertyChanged(nameof(FolderDisplay));
+        PersistSettings();
+    }
+
+    partial void OnNextFolderChanged(string? value)
+    {
+        OnPropertyChanged(nameof(NextFolderDisplay));
+        PersistSettings();
+    }
+
+    partial void OnVolumeChanged(double value)
+    {
+        OnPropertyChanged(nameof(VolumeText));
+        if (!_suppressReactions && _player.IsAvailable)
+        {
+            if (IsMuted && value > 0)
+                IsMuted = false;
+            _player.Volume = IsMuted ? 0 : (int)Math.Round(value);
+            _settings.Volume = value;
+        }
+    }
+
+    partial void OnIsMutedChanged(bool value)
+    {
+        if (_player.IsAvailable)
+            _player.Volume = value ? 0 : (int)Math.Round(Volume);
+    }
+
+    partial void OnIsPlayingChanged(bool value)
+    {
+        OnPropertyChanged(nameof(PlayPauseGlyph));
+        OnPropertyChanged(nameof(PlaybackStateText));
+    }
+
+    partial void OnIsPausedChanged(bool value) => OnPropertyChanged(nameof(PlaybackStateText));
+
+    partial void OnIsPresentationModeChanged(bool value) => OnPropertyChanged(nameof(IsSidebarVisible));
+
+    partial void OnSpeedIndexChanged(int value)
+    {
+        if (!_suppressReactions && _player.IsAvailable)
+            _player.Rate = (float)CurrentSpeed;
+        PersistSettings();
+    }
+
+    partial void OnRepeatCountIndexChanged(int value)
+    {
+        UpdateRepeatProgressText();
+        PersistSettings();
+    }
+
+    partial void OnOrderModeIndexChanged(int value)
+    {
+        if (!_suppressReactions)
+            ReorderTracks();
+        PersistSettings();
+    }
+
+    partial void OnIncludeSubfoldersChanged(bool value) => PersistSettings();
+
+    partial void OnExcludePatternsChanged(string value) => PersistSettings();
+
+    partial void OnReminderCountIndexChanged(int value) => PersistSettings();
+
+    partial void OnAutoContinueChanged(bool value) => PersistSettings();
+
+    partial void OnScheduleEnabledChanged(bool value)
+    {
+        _scheduleTriggered = false;
+        if (!_suppressReactions)
+        {
+            PersistSettings();
+            if (value)
+            {
+                var at = GetScheduledAt();
+                if (at is null || at <= DateTimeOffset.Now)
+                {
+                    var adjusted = DateTime.Now.AddMinutes(5);
+                    _suppressReactions = true;
+                    try
+                    {
+                        ScheduleDate = adjusted.Date;
+                        ScheduleTime = adjusted.TimeOfDay;
+                    }
+                    finally
+                    {
+                        _suppressReactions = false;
+                    }
+
+                    Status = "定时时间已调整为 5 分钟后。";
+                    PersistSettings();
+                }
+            }
+        }
+    }
+
+    partial void OnScheduleDateChanged(DateTime? value) => PersistSettings();
+
+    partial void OnScheduleTimeChanged(TimeSpan? value)
+    {
+        if (value is { } time)
+        {
+            var text = time.ToString(@"hh\:mm", CultureInfo.InvariantCulture);
+            if (!string.Equals(ScheduleTimeText, text, StringComparison.Ordinal))
+            {
+                _syncingScheduleTimeText = true;
+                ScheduleTimeText = text;
+                _syncingScheduleTimeText = false;
+            }
+        }
+
+        PersistSettings();
+    }
+
+    partial void OnScheduleTimeTextChanged(string value)
+    {
+        if (_syncingScheduleTimeText)
+            return;
+
+        if (TimeOnly.TryParseExact(value.Trim(), ["H:mm", "HH:mm"], CultureInfo.InvariantCulture,
+                DateTimeStyles.None, out var parsed))
+        {
+            ScheduleTime = parsed.ToTimeSpan();
+        }
+        else
+        {
+            Status = "定时时间格式应为 HH:mm，例如 08:30。";
+        }
+    }
+
+    partial void OnAfterActionIndexChanged(int value)
+    {
+        OnPropertyChanged(nameof(ShowAfterActionArgument));
+        OnPropertyChanged(nameof(AfterActionArgumentHint));
+        PersistSettings();
+    }
+
+    partial void OnAfterActionArgumentChanged(string value) => PersistSettings();
+
+    partial void OnPositionSecondsChanged(double value)
+    {
+        if (_updatingPosition || _suppressReactions || CurrentTrack is null)
+            return;
+
+        if (_player.IsAvailable)
+            _player.SeekTo(TimeSpan.FromSeconds(value));
+
+        PositionText = FormatTime(TimeSpan.FromSeconds(value));
+    }
+
+    [RelayCommand]
+    private void PlayPause()
+    {
+        if (!_player.IsAvailable)
+        {
+            Status = AudioError ?? "音频引擎不可用。";
+            return;
+        }
+
+        if (IsPlaying)
+        {
+            _player.Pause();
+            IsPlaying = false;
+            IsPaused = true;
+            Status = "已暂停。";
+            return;
+        }
+
+        if (IsFolderCompleted)
+        {
+            StartFromBeginningInternal();
+            return;
+        }
+
+        if (IsPaused && CurrentTrack is not null)
+        {
+            _player.Resume();
+            IsPlaying = true;
+            IsPaused = false;
+            Status = $"继续播放：{CurrentTrack.Title}";
+            return;
+        }
+
+        if (CurrentTrack is not null)
+        {
+            CancelPendingWork();
+            PlayCurrentFile();
+            return;
+        }
+
+        StartFromBeginningInternal();
+    }
+
+    [RelayCommand]
+    private void StartFromBeginning() => StartFromBeginningInternal();
+
+    private void StartFromBeginningInternal()
+    {
+        if (string.IsNullOrWhiteSpace(ActiveFolder))
+        {
+            Status = "请先选择听力文件夹。";
+            return;
+        }
+
+        if (Tracks.Count == 0)
+            RefreshTracks(silent: true);
+
+        if (Tracks.Count == 0)
+        {
+            Status = "当前文件夹没有可播放的音频。";
+            return;
+        }
+
+        StartTrack(Tracks[0]);
+    }
+
+    [RelayCommand]
+    private void Stop()
+    {
+        CancelPendingWork();
+        _player.Stop();
+        IsPlaying = false;
+        IsPaused = false;
+        IsFolderCompleted = false;
+        _playsDone = 0;
+        ResetProgress();
+        UpdateRepeatProgressText();
+        Status = "已停止。";
+    }
+
+    [RelayCommand]
+    private void Next()
+    {
+        if (Tracks.Count == 0)
+            return;
+
+        var index = CurrentIndex < 0 ? 0 : CurrentIndex + 1;
+        if (index >= Tracks.Count)
+        {
+            Status = "已经是当前文件夹的最后一个音频。";
+            return;
+        }
+
+        StartTrack(Tracks[index]);
+    }
+
+    [RelayCommand]
+    private void Previous()
+    {
+        if (Tracks.Count == 0)
+            return;
+
+        var index = CurrentIndex <= 0 ? 0 : CurrentIndex - 1;
+        StartTrack(Tracks[index]);
+    }
+
+    [RelayCommand]
+    private void PlaySelected()
+    {
+        if (SelectedTrack is null)
+        {
+            Status = "请先在播放列表中选择一个音频。";
+            return;
+        }
+
+        StartTrack(SelectedTrack);
+    }
+
+    [RelayCommand]
+    private void ToggleMute() => IsMuted = !IsMuted;
+
+    [RelayCommand]
+    private void Rescan()
+    {
+        if (string.IsNullOrWhiteSpace(ActiveFolder))
+        {
+            Status = "请先选择听力文件夹。";
+            return;
+        }
+
+        CancelPendingWork();
+        _player.Stop();
+        IsPlaying = false;
+        IsPaused = false;
+        IsFolderCompleted = false;
+        CurrentTrack?.IsCurrent = false;
+        CurrentTrack = null;
+        CurrentIndex = -1;
+        SelectedTrack = null;
+        ResetProgress();
+        ReminderVisible = false;
+        _reminderShown = false;
+        RefreshTracks();
+        PersistSettings();
+    }
+
+    [RelayCommand]
+    private void ClearNextFolder()
+    {
+        NextFolder = null;
+        Status = "已清除接续文件夹。";
+        PersistSettings();
+    }
+
+    [RelayCommand]
+    private void MoveSelectedUp()
+    {
+        var track = SelectedTrack;
+        var index = track is null ? -1 : Tracks.IndexOf(track);
+        if (index <= 0)
+            return;
+
+        Tracks.Move(index, index - 1);
+        AfterCustomReorder(track!);
+    }
+
+    [RelayCommand]
+    private void MoveSelectedDown()
+    {
+        var track = SelectedTrack;
+        var index = track is null ? -1 : Tracks.IndexOf(track);
+        if (index < 0 || index >= Tracks.Count - 1)
+            return;
+
+        Tracks.Move(index, index + 1);
+        AfterCustomReorder(track!);
+    }
+
+    private void AfterCustomReorder(TrackItem track)
+    {
+        _settings.CustomOrder = Tracks.Select(item => item.FilePath).ToList();
+        if (OrderModeIndex != 1)
+            OrderModeIndex = 1;
+        else
+            RenumberTracks();
+        SelectedTrack = track;
+        if (CurrentTrack is not null)
+            CurrentIndex = Tracks.IndexOf(CurrentTrack);
+        UpdateTrackSummary();
+        PersistSettings();
+        Status = "已更新自定义播放顺序。";
+    }
+
+    [RelayCommand]
+    private void ResetOrder()
+    {
+        _settings.CustomOrder.Clear();
+        if (OrderModeIndex != 0)
+            OrderModeIndex = 0;
+        else
+            ReorderTracks();
+        PersistSettings();
+        Status = "已恢复按文件名序号排序。";
+    }
+
+    [RelayCommand]
+    private void DismissReminder() => ReminderVisible = false;
+
+    [RelayCommand]
+    private void CancelShutdown()
+    {
+        if (!ShutdownPending)
+            return;
+
+        try
+        {
+            var psi = new ProcessStartInfo("shutdown.exe")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            psi.ArgumentList.Add("/a");
+            Process.Start(psi);
+            Status = "已取消系统关机/重启。";
+        }
+        catch (Exception ex)
+        {
+            Status = $"取消失败：{ex.Message}";
+        }
+
+        ShutdownPending = false;
+    }
+
+    public void SetActiveFolder(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            return;
+
+        string fullPath;
+        try
+        {
+            fullPath = Path.GetFullPath(path);
+        }
+        catch (Exception ex)
+        {
+            Status = $"文件夹路径无效：{ex.Message}";
+            return;
+        }
+
+        if (!Directory.Exists(fullPath))
+        {
+            Status = $"找不到文件夹：{fullPath}";
+            return;
+        }
+
+        var folderChanged = !PathsEqual(ActiveFolder, fullPath);
+        CancelPendingWork();
+        _player.Stop();
+        IsPlaying = false;
+        IsPaused = false;
+        IsFolderCompleted = false;
+        _playsDone = 0;
+        CurrentTrack?.IsCurrent = false;
+        CurrentTrack = null;
+        CurrentIndex = -1;
+        SelectedTrack = null;
+        ResetProgress();
+        ReminderVisible = false;
+        _reminderShown = false;
+
+        if (folderChanged)
+        {
+            _settings.CustomOrder.Clear();
+            if (PathsEqual(NextFolder, fullPath))
+                NextFolder = null;
+        }
+
+        ActiveFolder = fullPath;
+        RefreshTracks();
+        PersistSettings();
+    }
+
+    public void SetNextFolder(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            return;
+
+        try
+        {
+            var fullPath = Path.GetFullPath(path);
+            if (!Directory.Exists(fullPath))
+            {
+                Status = $"找不到接续文件夹：{fullPath}";
+                return;
+            }
+
+            NextFolder = fullPath;
+            Status = PathsEqual(ActiveFolder, fullPath)
+                ? "接续文件夹与当前文件夹相同，播放结束时不会重复接续。"
+                : $"已设置接续文件夹：{Path.GetFileName(fullPath)}";
+            PersistSettings();
+        }
+        catch (Exception ex)
+        {
+            Status = $"接续文件夹路径无效：{ex.Message}";
+        }
+    }
+
+    public void SeekRelative(double seconds)
+    {
+        if (CurrentTrack is null || !_player.IsAvailable)
+            return;
+
+        _player.SeekBy(TimeSpan.FromSeconds(seconds));
+        UpdateProgressFromPlayer();
+    }
+
+    public void BeginSeek() => IsUserSeeking = true;
+
+    public void EndSeek()
+    {
+        IsUserSeeking = false;
+        if (CurrentTrack is null || !_player.IsAvailable)
+            return;
+
+        _player.SeekTo(TimeSpan.FromSeconds(PositionSeconds));
+        UpdateProgressFromPlayer();
+    }
+
+    private void RefreshTracks(bool silent = false)
+    {
+        Tracks.Clear();
+        CurrentIndex = -1;
+        ResetProgress();
+        UpdateRepeatProgressText();
+
+        if (string.IsNullOrWhiteSpace(ActiveFolder))
+        {
+            TrackSummary = "尚未载入音频";
+            return;
+        }
+
+        try
+        {
+            var files = PlaylistBuilder.Scan(ActiveFolder, IncludeSubfolders, ExcludePatterns);
+            if (OrderModeIndex == 1)
+                files = PlaylistBuilder.ApplyCustomOrder(files, _settings.CustomOrder);
+
+            for (var i = 0; i < files.Count; i++)
+                Tracks.Add(new TrackItem(files[i], i + 1));
+
+            _settings.CustomOrder = _settings.CustomOrder
+                .Where(path => files.Contains(path, StringComparer.OrdinalIgnoreCase))
+                .ToList();
+
+            UpdateTrackSummary();
+            OnPropertyChanged(nameof(NowPlayingTitle));
+            OnPropertyChanged(nameof(NowPlayingFolder));
+
+            if (!silent)
+            {
+                Status = Tracks.Count == 0
+                    ? "文件夹中没有可播放的音频，请检查格式或排除规则。"
+                    : $"已载入 {Tracks.Count} 个音频。";
+            }
+        }
+        catch (Exception ex)
+        {
+            TrackSummary = "载入失败";
+            Status = $"读取文件夹失败：{ex.Message}";
+        }
+    }
+
+    private void ReorderTracks()
+    {
+        var current = CurrentTrack;
+        var selected = SelectedTrack;
+
+        var ordered = OrderModeIndex == 1
+            ? PlaylistBuilder.ApplyCustomOrder(Tracks.Select(item => item.FilePath), _settings.CustomOrder)
+            : Tracks.Select(item => item.FilePath)
+                .OrderBy(path => Path.GetFileName(path), NaturalStringComparer.Instance)
+                .ThenBy(path => path, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+        var byPath = Tracks.ToDictionary(item => item.FilePath, StringComparer.OrdinalIgnoreCase);
+        Tracks.Clear();
+        var number = 1;
+        foreach (var path in ordered)
+        {
+            if (!byPath.TryGetValue(path, out var item))
+                continue;
+            item.Number = number++;
+            Tracks.Add(item);
+        }
+
+        if (current is not null)
+        {
+            CurrentIndex = Tracks.IndexOf(current);
+            CurrentTrack = current;
+        }
+
+        SelectedTrack = selected is not null && Tracks.Contains(selected) ? selected : null;
+        UpdateTrackSummary();
+    }
+
+    private void RenumberTracks()
+    {
+        for (var i = 0; i < Tracks.Count; i++)
+            Tracks[i].Number = i + 1;
+
+        if (CurrentTrack is not null)
+            CurrentIndex = Tracks.IndexOf(CurrentTrack);
+    }
+
+    private void UpdateTrackSummary()
+    {
+        var orderText = OrderModeIndex == 1 ? "自定义顺序" : "文件名序号";
+        TrackSummary = Tracks.Count == 0
+            ? "没有可播放的音频"
+            : $"{Tracks.Count} 个音频 · {orderText}";
+    }
+
+    private void StartTrack(TrackItem track)
+    {
+        if (!_player.IsAvailable)
+        {
+            Status = AudioError ?? "音频引擎不可用。";
+            return;
+        }
+
+        var index = Tracks.IndexOf(track);
+        if (index < 0)
+            return;
+
+        CancelPendingWork();
+        if (CurrentTrack is not null && !ReferenceEquals(CurrentTrack, track))
+            CurrentTrack.IsCurrent = false;
+
+        CurrentIndex = index;
+        CurrentTrack = track;
+        track.IsCurrent = true;
+        SelectedTrack = track;
+        _playsDone = 0;
+        IsPaused = false;
+        IsFolderCompleted = false;
+        ResetProgress();
+        PlayCurrentFile();
+        CheckReminder();
+    }
+
+    private void PlayCurrentFile()
+    {
+        if (CurrentTrack is null || !_player.IsAvailable)
+            return;
+
+        _player.PlayFile(CurrentTrack.FilePath);
+        IsPlaying = true;
+        IsPaused = false;
+        UpdateRepeatProgressText();
+        Status = RepeatCount > 1
+            ? $"正在播放：{CurrentTrack.Title} · 第 {_playsDone + 1} / {RepeatCount} 遍"
+            : $"正在播放：{CurrentTrack.Title}";
+    }
+
+    private void OnPlaybackEnded(object? sender, EventArgs e)
+    {
+        Dispatcher.UIThread.Post(HandleTrackEnded);
+    }
+
+    private void OnPlaybackError(object? sender, string message)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_disposed)
+                return;
+
+            IsPlaying = false;
+            IsPaused = false;
+            Status = $"{message} 跳过：{CurrentTrack?.FileName}";
+            if (CurrentIndex >= 0 && CurrentIndex + 1 < Tracks.Count)
+                StartTrack(Tracks[CurrentIndex + 1]);
+            else
+                _ = FinishFolderAsync();
+        });
+    }
+
+    private void HandleTrackEnded()
+    {
+        if (_disposed || _finishing || CurrentTrack is null)
+            return;
+
+        if (!IsPlaying && !IsPaused)
+            return;
+
+        _playsDone++;
+        if (_playsDone < RepeatCount)
+        {
+            IsPlaying = false;
+            IsPaused = false;
+            UpdateRepeatProgressText();
+            Status = $"第 {_playsDone} 遍结束，即将播放第 {_playsDone + 1} 遍…";
+            ScheduleReplay();
+            return;
+        }
+
+        if (CurrentIndex >= 0 && CurrentIndex + 1 < Tracks.Count)
+        {
+            StartTrack(Tracks[CurrentIndex + 1]);
+            return;
+        }
+
+        _ = FinishFolderAsync();
+    }
+
+    private void ScheduleReplay()
+    {
+        CancelReplay();
+        _replayCts = new CancellationTokenSource();
+        _ = ReplayAfterDelayAsync(_replayCts.Token);
+    }
+
+    private async Task ReplayAfterDelayAsync(CancellationToken token)
+    {
+        try
+        {
+            await Task.Delay(900, token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        if (token.IsCancellationRequested || _disposed)
+            return;
+
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            if (!token.IsCancellationRequested && CurrentTrack is not null && !IsPlaying)
+                PlayCurrentFile();
+        });
+    }
+
+    private async Task FinishFolderAsync()
+    {
+        if (_finishing || _disposed)
+            return;
+
+        _finishing = true;
+        CancelReplay();
+        _player.Stop();
+        IsPlaying = false;
+        IsPaused = false;
+        IsFolderCompleted = true;
+        _playsDone = 0;
+        ResetProgress();
+        UpdateRepeatProgressText();
+        RepeatProgressText = "本文件夹播放完成";
+        CurrentTrack?.IsCurrent = false;
+        ReminderVisible = false;
+        OnPropertyChanged(nameof(PlaybackStateText));
+
+        var next = NextFolder;
+        if (!string.IsNullOrWhiteSpace(next) && AutoContinue && !PathsEqual(next, ActiveFolder))
+        {
+            Status = $"「{FolderName(ActiveFolder)}」播放完成，1.5 秒后接续「{FolderName(next)}」…";
+            _finishCts = new CancellationTokenSource();
+            try
+            {
+                await Task.Delay(1500, _finishCts.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                _finishing = false;
+                return;
+            }
+
+            _finishCts.Dispose();
+            _finishCts = null;
+            _finishing = false;
+            NextFolder = null;
+            SetActiveFolder(next);
+            if (!PathsEqual(ActiveFolder, next))
+            {
+                Status = "接续文件夹不可用，已停止接续。";
+                ExecuteAfterAction();
+            }
+            else if (Tracks.Count > 0)
+            {
+                StartTrack(Tracks[0]);
+            }
+            else
+            {
+                Status = "接续文件夹中没有可播放的音频。";
+                ExecuteAfterAction();
+            }
+            return;
+        }
+
+        Status = "全部播放完成。";
+        _finishing = false;
+        ExecuteAfterAction();
+    }
+
+    private void ExecuteAfterAction()
+    {
+        if (ShutdownPending)
+            return;
+
+        try
+        {
+            switch (SelectedAfterAction)
+            {
+                case AfterPlayAction.None:
+                    break;
+
+                case AfterPlayAction.OpenFolder:
+                {
+                    var target = string.IsNullOrWhiteSpace(AfterActionArgument)
+                        ? ActiveFolder
+                        : AfterActionArgument.Trim();
+                    if (string.IsNullOrWhiteSpace(target) || !Directory.Exists(target))
+                    {
+                        Status = "播放完成，但用于打开的文件夹不存在。";
+                        return;
+                    }
+
+                    Process.Start(new ProcessStartInfo("explorer.exe", $"\"{target}\"")
+                    {
+                        UseShellExecute = true
+                    });
+                    Status = $"全部播放完成，已打开：{target}";
+                    break;
+                }
+
+                case AfterPlayAction.RunCommand:
+                {
+                    if (string.IsNullOrWhiteSpace(AfterActionArgument))
+                    {
+                        Status = "全部播放完成，但没有填写要运行的命令。";
+                        return;
+                    }
+
+                    var psi = new ProcessStartInfo("cmd.exe")
+                    {
+                        UseShellExecute = false,
+                        CreateNoWindow = true,
+                        WorkingDirectory = ActiveFolder ?? Environment.CurrentDirectory
+                    };
+                    psi.ArgumentList.Add("/c");
+                    psi.ArgumentList.Add(AfterActionArgument);
+                    Process.Start(psi);
+                    Status = "全部播放完成，已运行指定命令。";
+                    break;
+                }
+
+                case AfterPlayAction.Shutdown:
+                    IssueSystemPowerAction("/s");
+                    break;
+
+                case AfterPlayAction.Restart:
+                    IssueSystemPowerAction("/r");
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            Status = $"播放完成，但执行任务失败：{ex.Message}";
+        }
+    }
+
+    private void IssueSystemPowerAction(string argument)
+    {
+        var psi = new ProcessStartInfo("shutdown.exe")
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+        psi.ArgumentList.Add(argument);
+        psi.ArgumentList.Add("/t");
+        psi.ArgumentList.Add("60");
+        psi.ArgumentList.Add("/c");
+        psi.ArgumentList.Add("LINL listening session finished");
+        Process.Start(psi);
+        ShutdownPending = true;
+        Status = argument == "/s"
+            ? "全部播放完成。系统将在 60 秒后关机，可在本窗口取消。"
+            : "全部播放完成。系统将在 60 秒后重启，可在本窗口取消。";
+    }
+
+    private void OnTimerTick()
+    {
+        var now = DateTime.Now;
+        var clock = now.ToString("HH:mm:ss");
+        if (ClockText != clock)
+            ClockText = clock;
+
+        UpdateProgressFromPlayer();
+        UpdateScheduleStatus();
+        TryTriggerSchedule();
+    }
+
+    private void UpdateProgressFromPlayer()
+    {
+        if (!_player.IsAvailable)
+            return;
+
+        var length = _player.LengthMilliseconds;
+        var time = _player.TimeMilliseconds;
+
+        if (length > 0)
+        {
+            if (!IsUserSeeking)
+            {
+                _updatingPosition = true;
+                try
+                {
+                    DurationSeconds = length / 1000.0;
+                    PositionSeconds = Math.Clamp(time / 1000.0, 0, DurationSeconds);
+                }
+                finally
+                {
+                    _updatingPosition = false;
+                }
+
+                PositionText = FormatTime(TimeSpan.FromMilliseconds(time));
+            }
+
+            DurationText = FormatTime(TimeSpan.FromMilliseconds(length));
+        }
+    }
+
+    private void UpdateScheduleStatus()
+    {
+        var at = GetScheduledAt();
+        string text;
+        if (at is null)
+        {
+            text = "未设置自动播放时间";
+        }
+        else if (!ScheduleEnabled)
+        {
+            text = at.Value <= DateTimeOffset.Now
+                ? "未启用 · 时间已过"
+                : $"未启用 · {at.Value:MM-dd HH:mm}";
+        }
+        else
+        {
+            var delta = at.Value - DateTimeOffset.Now;
+            text = delta <= TimeSpan.Zero
+                ? "正在等待定时启动…"
+                : $"将在 {at.Value:MM-dd HH:mm} 自动播放 · 还有 {FormatCountdown(delta)}";
+        }
+
+        if (ScheduleStatus != text)
+            ScheduleStatus = text;
+    }
+
+    private void TryTriggerSchedule()
+    {
+        if (!ScheduleEnabled || _scheduleTriggered || _disposed)
+            return;
+
+        var at = GetScheduledAt();
+        if (at is null)
+            return;
+
+        var now = DateTimeOffset.Now;
+        if (now < at)
+            return;
+
+        if (now - at > TimeSpan.FromMinutes(2))
+        {
+            _scheduleTriggered = true;
+            ScheduleEnabled = false;
+            Status = "定时启动时间已过，已取消本次定时。";
+            return;
+        }
+
+        _scheduleTriggered = true;
+        ScheduleEnabled = false;
+
+        if (IsPlaying || IsPaused)
+        {
+            Status = "到达定时时间，但当前已经在播放，已忽略定时启动。";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(ActiveFolder))
+        {
+            Status = "到达定时时间，但尚未选择听力文件夹。";
+            return;
+        }
+
+        if (Tracks.Count == 0)
+            RefreshTracks(silent: true);
+
+        if (Tracks.Count == 0)
+        {
+            Status = "到达定时时间，但当前文件夹没有可播放的音频。";
+            return;
+        }
+
+        Status = "定时启动：开始播放听力。";
+        StartTrack(Tracks[0]);
+    }
+
+    private DateTimeOffset? GetScheduledAt()
+    {
+        if (ScheduleDate is not { } date || ScheduleTime is not { } time)
+            return null;
+
+        var local = date.Date + time;
+        return new DateTimeOffset(local, TimeZoneInfo.Local.GetUtcOffset(local));
+    }
+
+    private void CheckReminder()
+    {
+        if (_reminderShown || CurrentTrack is null || Tracks.Count <= 1 || CurrentIndex < 0)
+            return;
+
+        var remainingAfterCurrent = Tracks.Count - CurrentIndex - 1;
+        if (remainingAfterCurrent > ReminderFileCount)
+            return;
+
+        _reminderShown = true;
+        ReminderText = remainingAfterCurrent == 0
+            ? "当前文件夹只剩最后一个音频，请准备收尾。"
+            : $"当前文件夹即将播完，还剩 {remainingAfterCurrent + 1} 个音频（含当前）。";
+
+        if (!string.IsNullOrWhiteSpace(NextFolder))
+        {
+            ReminderText += PathsEqual(NextFolder, ActiveFolder)
+                ? " 接续文件夹与当前相同，将不会重复接续。"
+                : AutoContinue
+                    ? $" 播完后将接续：{Path.GetFileName(NextFolder)}。"
+                    : $" 已设置接续文件夹：{Path.GetFileName(NextFolder)}（未开启自动接续）。";
+        }
+        else
+        {
+            ReminderText += " 尚未设置接续文件夹。";
+        }
+
+        if (SelectedAfterAction != AfterPlayAction.None && string.IsNullOrWhiteSpace(NextFolder))
+            ReminderText += " 全部结束后将执行已设置的完成任务。";
+
+        ReminderVisible = true;
+    }
+
+    private void UpdateRepeatProgressText()
+    {
+        if (CurrentTrack is null)
+        {
+            RepeatProgressText = "单遍播放";
+            return;
+        }
+
+        var current = Math.Min(_playsDone + 1, RepeatCount);
+        RepeatProgressText = RepeatCount == 1
+            ? "单遍播放"
+            : $"第 {current} / {RepeatCount} 遍";
+    }
+
+    private void ResetProgress()
+    {
+        _updatingPosition = true;
+        try
+        {
+            PositionSeconds = 0;
+            DurationSeconds = 1;
+            PositionText = "00:00";
+            DurationText = "00:00";
+        }
+        finally
+        {
+            _updatingPosition = false;
+        }
+    }
+
+    private void CancelReplay()
+    {
+        _replayCts?.Cancel();
+        _replayCts?.Dispose();
+        _replayCts = null;
+    }
+
+    private void CancelPendingWork()
+    {
+        CancelReplay();
+        _finishCts?.Cancel();
+        _finishCts?.Dispose();
+        _finishCts = null;
+        _finishing = false;
+        _scheduleTriggered = false;
+    }
+
+    private void PersistSettings()
+    {
+        if (_suppressReactions)
+            return;
+
+        _settings.FolderPath = ActiveFolder;
+        _settings.NextFolderPath = NextFolder;
+        _settings.IncludeSubfolders = IncludeSubfolders;
+        _settings.ExcludePatterns = ExcludePatterns;
+        _settings.RepeatCount = RepeatCount;
+        _settings.OrderMode = OrderModeIndex;
+        _settings.Volume = Volume;
+        _settings.Speed = CurrentSpeed;
+        _settings.ReminderFileCount = ReminderFileCount;
+        _settings.AutoContinue = AutoContinue;
+        _settings.ScheduleEnabled = ScheduleEnabled;
+        _settings.ScheduledAt = GetScheduledAt();
+        _settings.AfterAction = SelectedAfterAction;
+        _settings.AfterActionArgument = AfterActionArgument;
+        _store.Save(_settings);
+    }
+
+    private static int IndexOfSpeed(double speed)
+    {
+        var index = Array.FindIndex(SpeedOptions, option => Math.Abs(option - speed) < 0.001);
+        return index < 0 ? 2 : index;
+    }
+
+    private static int IndexOfReminder(int count)
+    {
+        var index = Array.FindIndex(ReminderOptions, option => option == count);
+        return index < 0 ? 1 : index;
+    }
+
+    private static bool PathsEqual(string? left, string? right)
+    {
+        if (string.IsNullOrWhiteSpace(left) || string.IsNullOrWhiteSpace(right))
+            return false;
+
+        try
+        {
+            return string.Equals(Path.GetFullPath(left), Path.GetFullPath(right), StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    private static string FolderName(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            return "当前文件夹";
+        return Path.GetFileName(path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)) is { Length: > 0 } name
+            ? name
+            : path;
+    }
+
+    private static string FormatTime(TimeSpan value) =>
+        value.TotalHours >= 1
+            ? $"{(int)value.TotalHours}:{value.Minutes:00}:{value.Seconds:00}"
+            : $"{value.Minutes:00}:{value.Seconds:00}";
+
+    private static string FormatCountdown(TimeSpan value)
+    {
+        if (value.TotalDays >= 1)
+            return $"{(int)value.TotalDays} 天 {value.Hours:00}:{value.Minutes:00}:{value.Seconds:00}";
+        return $"{value.Hours:00}:{value.Minutes:00}:{value.Seconds:00}";
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+
+        _disposed = true;
+        _timer.Stop();
+        CancelPendingWork();
+        PersistSettings();
+        _player.PlaybackEnded -= OnPlaybackEnded;
+        _player.PlaybackError -= OnPlaybackError;
+        _player.Dispose();
+    }
+}

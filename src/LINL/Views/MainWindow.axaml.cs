@@ -1,0 +1,188 @@
+using System.ComponentModel;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
+using Avalonia.Threading;
+using LINL.ViewModels;
+
+namespace LINL.Views;
+
+public partial class MainWindow : Window
+{
+    private readonly MainWindowViewModel _vm;
+    private WindowState _previousWindowState = WindowState.Normal;
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        _vm = new MainWindowViewModel();
+        DataContext = _vm;
+        _vm.PropertyChanged += OnViewModelPropertyChanged;
+
+        AddHandler(KeyDownEvent, OnGlobalKeyDown, RoutingStrategies.Tunnel);
+    }
+
+    private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(MainWindowViewModel.CurrentTrack) || _vm.CurrentTrack is null)
+            return;
+
+        var index = _vm.Tracks.IndexOf(_vm.CurrentTrack);
+        if (index >= 0)
+            Dispatcher.UIThread.Post(() => PlaylistList.ScrollIntoView(index), DispatcherPriority.Background);
+    }
+
+    private async void ChooseFolder_Click(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            {
+                Title = "选择听力文件夹",
+                AllowMultiple = false
+            });
+
+            if (folders.Count > 0)
+                _vm.SetActiveFolder(folders[0].Path.LocalPath);
+        }
+        catch (Exception ex)
+        {
+            _vm.Status = $"选择文件夹失败：{ex.Message}";
+        }
+    }
+
+    private async void ChooseNextFolder_Click(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            {
+                Title = "选择接续文件夹",
+                AllowMultiple = false
+            });
+
+            if (folders.Count > 0)
+                _vm.SetNextFolder(folders[0].Path.LocalPath);
+        }
+        catch (Exception ex)
+        {
+            _vm.Status = $"选择接续文件夹失败：{ex.Message}";
+        }
+    }
+
+    private void Playlist_DoubleTapped(object? sender, TappedEventArgs e)
+    {
+        _vm.PlaySelectedCommand.Execute(null);
+    }
+
+    private void Seek_PointerPressed(object? sender, PointerPressedEventArgs e) => _vm.BeginSeek();
+
+    private void Seek_PointerReleased(object? sender, PointerReleasedEventArgs e) => _vm.EndSeek();
+
+    private void Fullscreen_Click(object? sender, RoutedEventArgs e) => ToggleFullscreen();
+
+    private void OnGlobalKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Handled)
+            return;
+
+        if (e.Key is Key.F11)
+        {
+            ToggleFullscreen();
+            e.Handled = true;
+            return;
+        }
+
+        if (e.Key is Key.Escape)
+        {
+            if (WindowState == WindowState.FullScreen)
+            {
+                ToggleFullscreen();
+                e.Handled = true;
+            }
+            return;
+        }
+
+        if (e.Source is TextBox or ComboBox or DatePicker or TimePicker or Slider)
+            return;
+
+        switch (e.Key)
+        {
+            case Key.Space:
+                if (e.Source is Button)
+                    return;
+                _vm.PlayPauseCommand.Execute(null);
+                e.Handled = true;
+                break;
+            case Key.Left:
+                _vm.SeekRelative(-5);
+                e.Handled = true;
+                break;
+            case Key.Right:
+                _vm.SeekRelative(5);
+                e.Handled = true;
+                break;
+            case Key.Up:
+                _vm.Volume = Math.Clamp(_vm.Volume + 5, 0, 100);
+                e.Handled = true;
+                break;
+            case Key.Down:
+                _vm.Volume = Math.Clamp(_vm.Volume - 5, 0, 100);
+                e.Handled = true;
+                break;
+            case Key.PageUp:
+                _vm.PreviousCommand.Execute(null);
+                e.Handled = true;
+                break;
+            case Key.PageDown:
+                _vm.NextCommand.Execute(null);
+                e.Handled = true;
+                break;
+            case Key.M:
+                _vm.ToggleMuteCommand.Execute(null);
+                e.Handled = true;
+                break;
+        }
+    }
+
+    private void ToggleFullscreen()
+    {
+        if (WindowState == WindowState.FullScreen)
+        {
+            WindowState = _previousWindowState;
+            _vm.IsPresentationMode = false;
+        }
+        else
+        {
+            _previousWindowState = WindowState;
+            WindowState = WindowState.FullScreen;
+            _vm.IsPresentationMode = true;
+        }
+    }
+
+    protected override void OnOpened(EventArgs e)
+    {
+        base.OnOpened(e);
+
+        var screen = Screens.ScreenFromWindow(this) ?? Screens.Primary;
+        if (screen is null)
+            return;
+
+        var scale = screen.Scaling <= 0 ? 1 : screen.Scaling;
+        var maxWidth = screen.WorkingArea.Width / scale - 24;
+        var maxHeight = screen.WorkingArea.Height / scale - 24;
+
+        if (Width > maxWidth)
+            Width = Math.Max(MinWidth, maxWidth);
+        if (Height > maxHeight)
+            Height = Math.Max(MinHeight, maxHeight);
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        _vm.PropertyChanged -= OnViewModelPropertyChanged;
+        _vm.Dispose();
+        base.OnClosed(e);
+    }
+}

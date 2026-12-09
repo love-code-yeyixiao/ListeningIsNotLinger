@@ -1,0 +1,41 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="LINL.App"
+             RequestedThemeVariant="Dark">
+  <Application.Resources>
+    <Color x:Key="SystemAccentColor">#4FD1C5</Color>
+    <Color x:Key="SystemAccentColorLight1">#6FE0D5</Color>
+    <Color x:Key="SystemAccentColorLight2">#8AE9E0</Color>
+    <Color x:Key="SystemAccentColorLight3">#A8F0E9</Color>
+    <Color x:Key="SystemAccentColorDark1">#37B9AE</Color>
+    <Color x:Key="SystemAccentColorDark2">#289E95</Color>
+    <Color x:Key="SystemAccentColorDark3">#1C837B</Color>
+
+    <SolidColorBrush x:Key="AppBackgroundBrush" Color="#0A0F16" />
+    <SolidColorBrush x:Key="SurfaceBrush" Color="#111923" />
+    <SolidColorBrush x:Key="SurfaceRaisedBrush" Color="#16212D" />
+    <SolidColorBrush x:Key="SurfaceInsetBrush" Color="#0C141D" />
+    <SolidColorBrush x:Key="BorderBrushSoft" Color="#1D2A38" />
+    <SolidColorBrush x:Key="BorderBrushStrong" Color="#2B3D4F" />
+    <SolidColorBrush x:Key="TextPrimaryBrush" Color="#F3F7FB" />
+    <SolidColorBrush x:Key="TextSecondaryBrush" Color="#91A4B7" />
+    <SolidColorBrush x:Key="TextTertiaryBrush" Color="#65788C" />
+    <SolidColorBrush x:Key="AccentBrush" Color="#4FD1C5" />
+    <SolidColorBrush x:Key="AccentStrongBrush" Color="#6FE0D5" />
+    <SolidColorBrush x:Key="AccentInkBrush" Color="#061512" />
+    <SolidColorBrush x:Key="AccentSoftBrush" Color="#173A37" />
+    <SolidColorBrush x:Key="WarningBrush" Color="#FFC266" />
+    <SolidColorBrush x:Key="WarningSoftBrush" Color="#2B2214" />
+    <SolidColorBrush x:Key="WarningBorderBrush" Color="#6B4E1F" />
+    <SolidColorBrush x:Key="DangerBrush" Color="#FF7A7A" />
+    <SolidColorBrush x:Key="DangerSoftBrush" Color="#2D171A" />
+    <LinearGradientBrush x:Key="AccentGradientBrush" StartPoint="0%,0%" EndPoint="100%,100%">
+      <GradientStop Color="#5BE3C7" Offset="0" />
+      <GradientStop Color="#9CE86B" Offset="1" />
+    </LinearGradientBrush>
+  </Application.Resources>
+  <Application.Styles>
+    <FluentTheme />
+    <StyleInclude Source="avares://LINL/Styles/AppStyles.axaml" />
+  </Application.Styles>
+</Application>

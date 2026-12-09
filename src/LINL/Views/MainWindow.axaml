@@ -1,0 +1,323 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:LINL.ViewModels"
+        xmlns:models="using:LINL.Models"
+        x:Class="LINL.Views.MainWindow"
+        x:DataType="vm:MainWindowViewModel"
+        Width="1420" Height="900"
+        MinWidth="1060" MinHeight="640"
+        Title="ListeningIsNotLinger · LINL"
+        WindowStartupLocation="CenterScreen"
+        Icon="avares://LINL/Assets/linl.png"
+        Background="{StaticResource AppBackgroundBrush}">
+  <Grid Margin="24,18,24,14" RowDefinitions="Auto,16,*,12,Auto">
+    <!-- Header -->
+    <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto">
+      <StackPanel Orientation="Horizontal" Spacing="13">
+        <Border Width="46" Height="46" CornerRadius="14" Background="{StaticResource AccentGradientBrush}">
+          <TextBlock Text="L" FontSize="24" FontWeight="Black"
+                     Foreground="{StaticResource AccentInkBrush}"
+                     HorizontalAlignment="Center" VerticalAlignment="Center" />
+        </Border>
+        <StackPanel VerticalAlignment="Center" Spacing="1">
+          <TextBlock Text="ListeningIsNotLinger" FontSize="20" FontWeight="Bold" />
+          <TextBlock Text="课堂英语听力播放器 · 听而不留 · LINL v0.1" Classes="muted" />
+        </StackPanel>
+      </StackPanel>
+
+      <Border Grid.Column="1" Classes="pill" HorizontalAlignment="Center" VerticalAlignment="Center"
+              Background="#0F1B23" BorderBrush="{StaticResource BorderBrushSoft}" Padding="12,6">
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <TextBlock Text="定时" FontSize="11" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" />
+          <TextBlock Text="{Binding ScheduleStatus}" FontSize="12"
+                     Foreground="{StaticResource TextSecondaryBrush}" />
+        </StackPanel>
+      </Border>
+
+      <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+        <Border Classes="pill" Background="#0F1B23" BorderBrush="{StaticResource BorderBrushSoft}" Padding="12,6">
+          <TextBlock Text="{Binding ClockText}" FontSize="13" FontFamily="Consolas, Segoe UI" />
+        </Border>
+        <Button Content="⛶  全屏" Classes="ghost" Click="Fullscreen_Click"
+                AutomationProperties.AutomationId="FullscreenButton"
+                AutomationProperties.Name="切换全屏" ToolTip.Tip="F11 切换全屏" />
+      </StackPanel>
+    </Grid>
+
+    <!-- Main content -->
+    <Grid Grid.Row="2" ColumnDefinitions="Auto,*">
+      <!-- Sidebar -->
+      <Border Width="382" IsVisible="{Binding IsSidebarVisible}">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Spacing="14" Margin="0,0,4,4">
+            <!-- Folder card -->
+            <Border Classes="card">
+              <StackPanel Spacing="10">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Text="听力文件夹" Classes="card-title" />
+                  <TextBlock Grid.Column="1" Text="01" Classes="tiny" VerticalAlignment="Center" />
+                </Grid>
+                <Border Classes="path-box">
+                  <StackPanel Spacing="3">
+                    <TextBlock Text="{Binding FolderDisplay}" FontSize="12" TextWrapping="Wrap" MaxLines="3"
+                               ToolTip.Tip="{Binding FolderDisplay}" />
+                    <TextBlock Text="{Binding TrackSummary}" Classes="tiny" />
+                  </StackPanel>
+                </Border>
+                <Grid ColumnDefinitions="*,Auto">
+                  <Button Content="选择文件夹…" Classes="accent" HorizontalAlignment="Stretch"
+                          Click="ChooseFolder_Click" />
+                  <Button Grid.Column="1" Content="重扫" Classes="ghost" Margin="8,0,0,0"
+                          Command="{Binding RescanCommand}" ToolTip.Tip="重新读取文件夹并应用筛选" />
+                </Grid>
+                <CheckBox Content="包含子文件夹" IsChecked="{Binding IncludeSubfolders}" />
+                <Border Classes="divider" />
+                <TextBlock Text="接续文件夹" Classes="label" />
+                <Border Classes="path-box">
+                  <TextBlock Text="{Binding NextFolderDisplay}" FontSize="12" TextWrapping="Wrap" MaxLines="2"
+                             ToolTip.Tip="{Binding NextFolderDisplay}" />
+                </Border>
+                <Grid ColumnDefinitions="*,*">
+                  <Button Content="设置接续…" Classes="ghost" HorizontalAlignment="Stretch"
+                          Click="ChooseNextFolder_Click" Margin="0,0,4,0" />
+                  <Button Grid.Column="1" Content="清除" Classes="ghost" HorizontalAlignment="Stretch"
+                          Command="{Binding ClearNextFolderCommand}" Margin="4,0,0,0" />
+                </Grid>
+                <CheckBox Content="当前文件夹播完自动接续" IsChecked="{Binding AutoContinue}" />
+              </StackPanel>
+            </Border>
+
+            <!-- Schedule and tasks card -->
+            <Border Classes="card">
+              <StackPanel Spacing="10">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Text="定时与完成动作" Classes="card-title" />
+                  <TextBlock Grid.Column="1" Text="02" Classes="tiny" VerticalAlignment="Center" />
+                </Grid>
+                <CheckBox Content="启用定时启动" IsChecked="{Binding ScheduleEnabled}" />
+                <Grid ColumnDefinitions="44,*">
+                  <TextBlock Text="日期" Classes="label" VerticalAlignment="Center" />
+                  <CalendarDatePicker Grid.Column="1" SelectedDate="{Binding ScheduleDate, Mode=TwoWay}"
+                                      HorizontalAlignment="Stretch" />
+                </Grid>
+                <Grid ColumnDefinitions="44,*">
+                  <TextBlock Text="时间" Classes="label" VerticalAlignment="Center" />
+                  <TextBox Grid.Column="1" Text="{Binding ScheduleTimeText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                           Watermark="HH:mm" Width="110" HorizontalAlignment="Left" />
+                </Grid>
+                <TextBlock Text="{Binding ScheduleStatus}" Classes="tiny" TextWrapping="Wrap" />
+                <TextBlock Text="提示：程序需要保持运行，到点后会自动从第一个音频开始播放。"
+                           Classes="tiny" TextWrapping="Wrap" />
+                <Border Classes="divider" />
+                <TextBlock Text="播放全部完成后" Classes="label" />
+                <ComboBox SelectedIndex="{Binding AfterActionIndex, Mode=TwoWay}" HorizontalAlignment="Stretch">
+                  <ComboBoxItem>不执行任务</ComboBoxItem>
+                  <ComboBoxItem>打开文件夹</ComboBoxItem>
+                  <ComboBoxItem>运行命令</ComboBoxItem>
+                  <ComboBoxItem>关机（60 秒后）</ComboBoxItem>
+                  <ComboBoxItem>重启（60 秒后）</ComboBoxItem>
+                </ComboBox>
+                <TextBox Text="{Binding AfterActionArgument, Mode=TwoWay}"
+                         IsVisible="{Binding ShowAfterActionArgument}"
+                         Watermark="{Binding AfterActionArgumentHint}" />
+                <TextBlock Text="关机/重启会在全部播放结束后执行，可在本窗口取消。"
+                           Classes="warning" TextWrapping="Wrap" />
+                <Button Content="取消系统关机/重启" Classes="danger" IsVisible="{Binding ShutdownPending}"
+                        Command="{Binding CancelShutdownCommand}" HorizontalAlignment="Stretch" />
+                <Border Classes="divider" />
+                <Button Content="从头开始播放本文件夹" Classes="accent" HorizontalAlignment="Stretch"
+                        Command="{Binding StartFromBeginningCommand}" />
+              </StackPanel>
+            </Border>
+
+            <!-- Playback settings card -->
+            <Border Classes="card">
+              <StackPanel Spacing="10">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Text="播放设置" Classes="card-title" />
+                  <TextBlock Grid.Column="1" Text="03" Classes="tiny" VerticalAlignment="Center" />
+                </Grid>
+                <Grid ColumnDefinitions="*,*">
+                  <StackPanel Spacing="4" Margin="0,0,4,0">
+                    <TextBlock Text="每篇播放" Classes="label" />
+                    <ComboBox SelectedIndex="{Binding RepeatCountIndex, Mode=TwoWay}" HorizontalAlignment="Stretch">
+                      <ComboBoxItem>1 遍</ComboBoxItem>
+                      <ComboBoxItem>2 遍</ComboBoxItem>
+                      <ComboBoxItem>3 遍</ComboBoxItem>
+                    </ComboBox>
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" Spacing="4" Margin="4,0,0,0">
+                    <TextBlock Text="播放顺序" Classes="label" />
+                    <ComboBox SelectedIndex="{Binding OrderModeIndex, Mode=TwoWay}" HorizontalAlignment="Stretch">
+                      <ComboBoxItem>文件名序号</ComboBoxItem>
+                      <ComboBoxItem>自定义顺序</ComboBoxItem>
+                    </ComboBox>
+                  </StackPanel>
+                </Grid>
+                <StackPanel Spacing="4">
+                  <TextBlock Text="排除文件名特征" Classes="label" />
+                  <TextBox Text="{Binding ExcludePatterns, Mode=TwoWay}" AcceptsReturn="True" TextWrapping="Wrap"
+                           MinHeight="62" Watermark="分号分隔，如：答案;原文;*.txt" />
+                  <TextBlock Text="支持 * 和 ? 通配符；修改后点击“重扫”生效。" Classes="tiny" />
+                </StackPanel>
+                <Grid ColumnDefinitions="*,Auto">
+                  <Button Content="应用筛选并重扫" Classes="ghost" HorizontalAlignment="Stretch"
+                          Command="{Binding RescanCommand}" Margin="0,0,4,0" />
+                  <Button Grid.Column="1" Content="恢复序号排序" Classes="ghost" Margin="4,0,0,0"
+                          Command="{Binding ResetOrderCommand}" />
+                </Grid>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </ScrollViewer>
+      </Border>
+
+      <!-- Right content -->
+      <Grid Grid.Column="1" Margin="18,0,0,0" RowDefinitions="Auto,Auto,Auto,*">
+        <Border Grid.Row="0" Classes="error-banner" IsVisible="{Binding HasAudioError}" Margin="0,0,0,10">
+          <TextBlock Text="{Binding AudioError}" Foreground="{StaticResource DangerBrush}" TextWrapping="Wrap" />
+        </Border>
+
+        <Border Grid.Row="1" Classes="reminder-banner" IsVisible="{Binding ReminderVisible}" Margin="0,0,0,10">
+          <Grid ColumnDefinitions="Auto,*,Auto">
+            <Border Width="24" Height="24" CornerRadius="12" Background="{StaticResource WarningBrush}" VerticalAlignment="Top">
+              <TextBlock Text="!" FontSize="14" FontWeight="Black" Foreground="#241A06"
+                         HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+            <TextBlock Grid.Column="1" Text="{Binding ReminderText}" TextWrapping="Wrap" FontSize="12"
+                       VerticalAlignment="Center" Margin="10,0,12,0" />
+            <Button Grid.Column="2" Content="知道了" Classes="ghost" Command="{Binding DismissReminderCommand}" />
+          </Grid>
+        </Border>
+
+        <!-- Now playing -->
+        <Border Grid.Row="2" Classes="card player-card">
+          <StackPanel Spacing="12">
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel Spacing="3">
+                <StackPanel Orientation="Horizontal" Spacing="7">
+                  <Border Width="7" Height="7" CornerRadius="4" Background="{StaticResource AccentBrush}"
+                          VerticalAlignment="Center" />
+                  <TextBlock Text="正在播放" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" />
+                  <TextBlock Text="{Binding NowPlayingFolder}" Classes="tiny" VerticalAlignment="Center" />
+                </StackPanel>
+                <TextBlock Text="{Binding NowPlayingTitle}" FontSize="32" FontWeight="Bold"
+                           TextTrimming="CharacterEllipsis" MaxLines="1" Margin="0,2,0,0" />
+                <TextBlock Text="{Binding RepeatProgressText}" Classes="muted" />
+              </StackPanel>
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Top">
+                <Border Classes="pill">
+                  <TextBlock Text="{Binding PlaybackStateText}" Foreground="{StaticResource AccentBrush}"
+                             FontSize="12" FontWeight="SemiBold" />
+                </Border>
+                <Button Content="从头播放" Classes="ghost" Command="{Binding StartFromBeginningCommand}" />
+              </StackPanel>
+            </Grid>
+
+            <Slider x:Name="SeekSlider" Classes="seek" Minimum="0" Maximum="{Binding DurationSeconds}"
+                    AutomationProperties.Name="播放进度"
+                    Value="{Binding PositionSeconds, Mode=TwoWay}"
+                    PointerPressed="Seek_PointerPressed" PointerReleased="Seek_PointerReleased" />
+            <Grid ColumnDefinitions="*,*" Margin="2,-6,2,0">
+              <TextBlock Text="{Binding PositionText}" Classes="tiny" />
+              <TextBlock Grid.Column="1" Text="{Binding DurationText}" Classes="tiny" HorizontalAlignment="Right" />
+            </Grid>
+
+            <Grid ColumnDefinitions="*,Auto,*" Margin="0,4,0,2">
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                <Button Content="◀◀" Classes="transport" Command="{Binding PreviousCommand}"
+                        AutomationProperties.Name="上一首" ToolTip.Tip="上一首（PgUp）" />
+                <Button Content="{Binding PlayPauseGlyph}" Classes="transport primary"
+                        AutomationProperties.AutomationId="PlayPauseButton"
+                        AutomationProperties.Name="播放或暂停"
+                        Command="{Binding PlayPauseCommand}" ToolTip.Tip="播放 / 暂停（空格）" />
+                <Button Content="▶▶" Classes="transport" Command="{Binding NextCommand}"
+                        AutomationProperties.Name="下一首" ToolTip.Tip="下一首（PgDn）" />
+                <Button Content="■" Classes="transport" Command="{Binding StopCommand}"
+                        AutomationProperties.Name="停止" ToolTip.Tip="停止" />
+              </StackPanel>
+            </Grid>
+
+            <Border Classes="divider" />
+
+            <Grid ColumnDefinitions="Auto,*,Auto">
+              <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <Button Content="静音" Classes="ghost icon" Command="{Binding ToggleMuteCommand}"
+                        ToolTip.Tip="切换静音" Width="52" />
+                <Slider Width="150" Minimum="0" Maximum="100" Value="{Binding Volume, Mode=TwoWay}" />
+                <TextBlock Text="{Binding VolumeText}" Classes="muted" Width="38" VerticalAlignment="Center" />
+              </StackPanel>
+              <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <TextBlock Text="速度" Classes="muted" VerticalAlignment="Center" />
+                <ComboBox Width="90" SelectedIndex="{Binding SpeedIndex, Mode=TwoWay}">
+                  <ComboBoxItem>0.5×</ComboBoxItem>
+                  <ComboBoxItem>0.75×</ComboBoxItem>
+                  <ComboBoxItem>1.0×</ComboBoxItem>
+                  <ComboBoxItem>1.25×</ComboBoxItem>
+                  <ComboBoxItem>1.5×</ComboBoxItem>
+                  <ComboBoxItem>2.0×</ComboBoxItem>
+                </ComboBox>
+                <TextBlock Text="每篇" Classes="muted" VerticalAlignment="Center" />
+                <ComboBox Width="90" SelectedIndex="{Binding RepeatCountIndex, Mode=TwoWay}">
+                  <ComboBoxItem>1 遍</ComboBoxItem>
+                  <ComboBoxItem>2 遍</ComboBoxItem>
+                  <ComboBoxItem>3 遍</ComboBoxItem>
+                </ComboBox>
+              </StackPanel>
+            </Grid>
+          </StackPanel>
+        </Border>
+
+        <!-- Playlist -->
+        <Border Grid.Row="3" Classes="card" Margin="0,12,0,0" Padding="18,16">
+          <Grid RowDefinitions="Auto,*">
+            <Grid ColumnDefinitions="*,Auto,Auto,Auto">
+              <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                <TextBlock Text="播放列表" Classes="card-title" />
+                <TextBlock Text="{Binding TrackSummary}" Classes="muted" VerticalAlignment="Center" />
+              </StackPanel>
+              <Button Grid.Column="1" Content="↑" Classes="ghost icon" Command="{Binding MoveSelectedUpCommand}"
+                      ToolTip.Tip="上移选中项" Margin="0,0,6,0" />
+              <Button Grid.Column="2" Content="↓" Classes="ghost icon" Command="{Binding MoveSelectedDownCommand}"
+                      ToolTip.Tip="下移选中项" Margin="0,0,6,0" />
+              <Button Grid.Column="3" Content="重置顺序" Classes="ghost" Command="{Binding ResetOrderCommand}" />
+            </Grid>
+            <ListBox Grid.Row="1" x:Name="PlaylistList" Margin="0,10,0,0"
+                     ItemsSource="{Binding Tracks}" SelectedItem="{Binding SelectedTrack, Mode=TwoWay}"
+                     DoubleTapped="Playlist_DoubleTapped"
+                     ScrollViewer.VerticalScrollBarVisibility="Auto">
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="models:TrackItem">
+                  <Border Classes="track" Classes.current="{Binding IsCurrent}">
+                    <Grid ColumnDefinitions="46,*,Auto" VerticalAlignment="Center">
+                      <Border Classes="track-number">
+                        <TextBlock Text="{Binding NumberText}" FontSize="12" FontWeight="Bold"
+                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                      </Border>
+                      <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2" Margin="2,0,10,0">
+                        <TextBlock Text="{Binding Title}" FontSize="14" TextTrimming="CharacterEllipsis" MaxLines="1" />
+                        <TextBlock Text="{Binding FileName}" Classes="tiny" TextTrimming="CharacterEllipsis" MaxLines="1" />
+                      </StackPanel>
+                      <TextBlock Grid.Column="2" Text="正在播放" Classes="now-tag" IsVisible="{Binding IsCurrent}" />
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </Grid>
+        </Border>
+      </Grid>
+    </Grid>
+
+    <!-- Footer -->
+    <Grid Grid.Row="4" ColumnDefinitions="*,Auto">
+      <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+        <Border Width="7" Height="7" CornerRadius="4" Background="{StaticResource AccentBrush}" />
+        <TextBlock Text="{Binding Status}" Classes="muted" TextTrimming="CharacterEllipsis" />
+      </StackPanel>
+      <TextBlock Grid.Column="1" Classes="tiny" VerticalAlignment="Center"
+                 Text="空格 播放/暂停  ·  ← → 5 秒  ·  PgUp/PgDn 上一首/下一首  ·  F11 全屏" />
+    </Grid>
+  </Grid>
+</Window>
