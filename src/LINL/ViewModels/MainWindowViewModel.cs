@@ -59,6 +59,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             ExcludePatterns = _settings.ExcludePatterns;
             RepeatCountIndex = Math.Clamp(_settings.RepeatCount, 1, 3) - 1;
             OrderModeIndex = _settings.OrderMode == (int)PlayOrderMode.Custom ? 1 : 0;
+            RecognizeVariantOrdinals = _settings.RecognizeVariantOrdinals;
             Volume = Math.Clamp(_settings.Volume, 0, 100);
             SpeedIndex = IndexOfSpeed(_settings.Speed);
             ReminderCountIndex = IndexOfReminder(_settings.ReminderFileCount);
@@ -166,6 +167,9 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     private int _orderModeIndex;
+
+    [ObservableProperty]
+    private bool _recognizeVariantOrdinals = true;
 
     [ObservableProperty]
     private bool _includeSubfolders;
@@ -303,6 +307,13 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     }
 
     partial void OnOrderModeIndexChanged(int value)
+    {
+        if (!_suppressReactions)
+            ReorderTracks();
+        PersistSettings();
+    }
+
+    partial void OnRecognizeVariantOrdinalsChanged(bool value)
     {
         if (!_suppressReactions)
             ReorderTracks();
@@ -745,9 +756,9 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
 
         try
         {
-            var files = PlaylistBuilder.Scan(ActiveFolder, IncludeSubfolders, ExcludePatterns);
+            var files = PlaylistBuilder.Scan(ActiveFolder, IncludeSubfolders, ExcludePatterns, RecognizeVariantOrdinals);
             if (OrderModeIndex == 1)
-                files = PlaylistBuilder.ApplyCustomOrder(files, _settings.CustomOrder);
+                files = PlaylistBuilder.ApplyCustomOrder(files, _settings.CustomOrder, RecognizeVariantOrdinals);
 
             for (var i = 0; i < files.Count; i++)
                 Tracks.Add(new TrackItem(files[i], i + 1));
@@ -780,9 +791,10 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         var selected = SelectedTrack;
 
         var ordered = OrderModeIndex == 1
-            ? PlaylistBuilder.ApplyCustomOrder(Tracks.Select(item => item.FilePath), _settings.CustomOrder)
+            ? PlaylistBuilder.ApplyCustomOrder(
+                Tracks.Select(item => item.FilePath), _settings.CustomOrder, RecognizeVariantOrdinals)
             : Tracks.Select(item => item.FilePath)
-                .OrderBy(path => Path.GetFileName(path), NaturalStringComparer.Instance)
+                .OrderBy(path => Path.GetFileName(path), new NaturalStringComparer(RecognizeVariantOrdinals))
                 .ThenBy(path => path, StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
@@ -1308,6 +1320,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         _settings.ExcludePatterns = ExcludePatterns;
         _settings.RepeatCount = RepeatCount;
         _settings.OrderMode = OrderModeIndex;
+        _settings.RecognizeVariantOrdinals = RecognizeVariantOrdinals;
         _settings.Volume = Volume;
         _settings.Speed = CurrentSpeed;
         _settings.ReminderFileCount = ReminderFileCount;

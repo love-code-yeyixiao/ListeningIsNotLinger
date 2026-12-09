@@ -9,16 +9,21 @@ public static partial class PlaylistBuilder
         ".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".wma", ".ape", ".alac", ".aiff", ".aif"
     ];
 
-    public static List<string> Scan(string folder, bool includeSubfolders, string? excludePatterns)
+    public static List<string> Scan(
+        string folder,
+        bool includeSubfolders,
+        string? excludePatterns,
+        bool recognizeVariantOrdinals = true)
     {
         if (!Directory.Exists(folder))
             throw new DirectoryNotFoundException($"找不到文件夹：{folder}");
 
         var option = includeSubfolders ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly;
+        var pathComparer = new NaturalPathComparer(new NaturalStringComparer(recognizeVariantOrdinals));
         var files = Directory.EnumerateFiles(folder, "*", option)
             .Where(path => AudioExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase))
             .Where(path => !IsExcluded(Path.GetFileName(path), excludePatterns))
-            .OrderBy(path => path, NaturalPathComparer.Instance)
+            .OrderBy(path => path, pathComparer)
             .ToList();
 
         return files;
@@ -52,30 +57,37 @@ public static partial class PlaylistBuilder
         return false;
     }
 
-    public static List<string> ApplyCustomOrder(IEnumerable<string> files, IReadOnlyList<string> customOrder)
+    public static List<string> ApplyCustomOrder(
+        IEnumerable<string> files,
+        IReadOnlyList<string> customOrder,
+        bool recognizeVariantOrdinals = true)
     {
         var rank = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < customOrder.Count; i++)
             rank[customOrder[i]] = i;
 
+        var pathComparer = new NaturalPathComparer(new NaturalStringComparer(recognizeVariantOrdinals));
+
         return files
             .OrderBy(path => rank.TryGetValue(path, out var index) ? index : int.MaxValue)
-            .ThenBy(path => path, NaturalPathComparer.Instance)
+            .ThenBy(path => path, pathComparer)
             .ToList();
     }
 
-    private sealed class NaturalPathComparer : IComparer<string>
+    private sealed class NaturalPathComparer(NaturalStringComparer comparer) : IComparer<string>
     {
-        public static NaturalPathComparer Instance { get; } = new();
-
         public int Compare(string? x, string? y)
         {
             if (ReferenceEquals(x, y)) return 0;
             if (x is null) return -1;
             if (y is null) return 1;
 
-            var comparison = NaturalStringComparer.Instance.Compare(Path.GetFileName(x), Path.GetFileName(y));
-            return comparison != 0 ? comparison : NaturalStringComparer.Instance.Compare(x, y);
+            var comparison = comparer.Compare(Path.GetFileName(x), Path.GetFileName(y));
+            if (comparison != 0)
+                return comparison;
+
+            comparison = comparer.Compare(x, y);
+            return comparison != 0 ? comparison : StringComparer.OrdinalIgnoreCase.Compare(x, y);
         }
     }
 }

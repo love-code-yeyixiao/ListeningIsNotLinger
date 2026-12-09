@@ -21,7 +21,7 @@
         </Border>
         <StackPanel VerticalAlignment="Center" Spacing="1">
           <TextBlock Text="ListeningIsNotLinger" FontSize="20" FontWeight="Bold" />
-          <TextBlock Text="课堂英语听力播放器 · 听而不留 · LINL v0.1" Classes="muted" />
+          <TextBlock Text="课堂英语听力播放器 · 听而不留 · LINL v0.1.1" Classes="muted" />
         </StackPanel>
       </StackPanel>
 
@@ -154,6 +154,10 @@
                     </ComboBox>
                   </StackPanel>
                 </Grid>
+                <CheckBox Content="识别中文/异体序号（一 / 壹 / 甲）"
+                          IsChecked="{Binding RecognizeVariantOrdinals}" />
+                <TextBlock Text="开启后，一/壹/甲均按 1 参与排序；关闭后只识别阿拉伯数字。"
+                           Classes="tiny" TextWrapping="Wrap" />
                 <StackPanel Spacing="4">
                   <TextBlock Text="排除文件名特征" Classes="label" />
                   <TextBox Text="{Binding ExcludePatterns, Mode=TwoWay}" AcceptsReturn="True" TextWrapping="Wrap"

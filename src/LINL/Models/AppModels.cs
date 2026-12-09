@@ -26,6 +26,7 @@ public sealed class AppSettings
     public int RepeatCount { get; set; } = 1;
     public int OrderMode { get; set; }
     public List<string> CustomOrder { get; set; } = [];
+    public bool RecognizeVariantOrdinals { get; set; } = true;
     public double Volume { get; set; } = 80;
     public double Speed { get; set; } = 1.0;
     public int ReminderFileCount { get; set; } = 2;
