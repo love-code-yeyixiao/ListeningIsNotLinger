@@ -28,7 +28,7 @@
         </Border>
         <StackPanel VerticalAlignment="Center" Spacing="2">
           <TextBlock Text="ListeningIsNotLinger" FontSize="21" FontWeight="SemiBold" />
-          <TextBlock Text="课堂英语听力播放器 · 听而不留 · LINL v0.3.0" Classes="muted" />
+          <TextBlock Text="课堂英语听力播放器 · 听而不留 · LINL v0.3.1" Classes="muted" />
         </StackPanel>
       </StackPanel>
 

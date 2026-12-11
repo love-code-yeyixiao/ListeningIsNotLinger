@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -219,13 +220,39 @@ public partial class MainWindow : Window
             return;
 
         var scale = screen.Scaling <= 0 ? 1 : screen.Scaling;
-        var maxWidth = screen.WorkingArea.Width / scale - 24;
-        var maxHeight = screen.WorkingArea.Height / scale - 24;
+        var workingArea = screen.WorkingArea;
+        var marginPx = (int)Math.Round(12 * scale);
 
-        if (Width > maxWidth)
-            Width = Math.Max(MinWidth, maxWidth);
-        if (Height > maxHeight)
-            Height = Math.Max(MinHeight, maxHeight);
+        // FrameSize is the current outer window size, not the decoration
+        // thickness. Derive the native frame from the current client size.
+        var currentClient = ClientSize;
+        var frameSize = FrameSize ?? currentClient;
+        var frameWidth = currentClient.Width > 0 ? Math.Max(0, frameSize.Width - currentClient.Width) : 16;
+        var frameHeight = currentClient.Height > 0 ? Math.Max(0, frameSize.Height - currentClient.Height) : 39;
+
+        // Width/Height are client dimensions; reserve the native frame so the
+        // whole window, not just the title bar, stays inside the working area.
+        var maxClientWidth = Math.Max(0, (workingArea.Width - marginPx * 2) / scale - frameWidth);
+        var maxClientHeight = Math.Max(0, (workingArea.Height - marginPx * 2) / scale - frameHeight);
+
+        if (Width > maxClientWidth)
+            Width = Math.Max(MinWidth, maxClientWidth);
+        if (Height > maxClientHeight)
+            Height = Math.Max(MinHeight, maxClientHeight);
+
+        // WindowStartupLocation=CenterScreen centers the original 1420x900 window.
+        // On smaller displays that can place the title bar above the working area,
+        // especially after the client size above is reduced. Keep the frame reachable.
+        var widthPx = (int)Math.Ceiling((Width + frameWidth) * scale);
+        var heightPx = (int)Math.Ceiling((Height + frameHeight) * scale);
+        var minX = workingArea.X + marginPx;
+        var minY = workingArea.Y + marginPx;
+        var maxX = Math.Max(minX, workingArea.Right - widthPx - marginPx);
+        var maxY = Math.Max(minY, workingArea.Bottom - heightPx - marginPx);
+        var x = Math.Clamp(Position.X, minX, maxX);
+        var y = Math.Clamp(Position.Y, minY, maxY);
+        if (x != Position.X || y != Position.Y)
+            Position = new PixelPoint(x, y);
 
         if (_vm.CurrentTrack is { } track)
         {
