@@ -28,7 +28,7 @@
         </Border>
         <StackPanel VerticalAlignment="Center" Spacing="2">
           <TextBlock Text="ListeningIsNotLinger" FontSize="21" FontWeight="SemiBold" />
-          <TextBlock Text="课堂英语听力播放器 · 听而不留 · LINL v0.2.0" Classes="muted" />
+          <TextBlock Text="课堂英语听力播放器 · 听而不留 · LINL v0.3.0" Classes="muted" />
         </StackPanel>
       </StackPanel>
 
@@ -175,6 +175,16 @@
                           Command="{Binding RescanCommand}" Margin="0,0,4,0" />
                   <Button Grid.Column="1" Content="恢复序号排序" Classes="ghost" Margin="4,0,0,0"
                           Command="{Binding ResetOrderCommand}" />
+                </Grid>
+                <Border Classes="divider" />
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Text="{Binding StorageModeText}" Classes="tiny" TextWrapping="Wrap"
+                             VerticalAlignment="Center"
+                             ToolTip.Tip="配置文件的存储位置由首次设置决定" />
+                  <Button Grid.Column="1" Content="设置向导…" Classes="ghost" Margin="8,0,0,0"
+                          AutomationProperties.AutomationId="StorageSettingsButton"
+                          Click="StorageSettings_Click"
+                          ToolTip.Tip="重新选择标准/便携模式或默认文件夹" />
                 </Grid>
               </StackPanel>
             </Border>

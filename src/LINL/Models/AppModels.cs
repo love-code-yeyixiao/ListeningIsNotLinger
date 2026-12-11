@@ -39,6 +39,7 @@ public sealed class AppSettings
     public double PlaybackPositionSeconds { get; set; }
     public double PlaybackDurationSeconds { get; set; }
     public int PlaybackRepeatIndex { get; set; }
+    public bool OnboardingCompleted { get; set; }
 }
 
 public sealed partial class TrackItem : ObservableObject

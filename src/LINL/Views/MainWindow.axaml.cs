@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -14,9 +15,14 @@ public partial class MainWindow : Window
     private WindowState _previousWindowState = WindowState.Normal;
 
     public MainWindow()
+        : this(new MainWindowViewModel())
+    {
+    }
+
+    public MainWindow(MainWindowViewModel viewModel)
     {
         InitializeComponent();
-        _vm = new MainWindowViewModel();
+        _vm = viewModel;
         DataContext = _vm;
         _vm.PropertyChanged += OnViewModelPropertyChanged;
 
@@ -68,6 +74,49 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             _vm.Status = $"选择接续文件夹失败：{ex.Message}";
+        }
+    }
+
+    private async void StorageSettings_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_vm.IsPlaying)
+            _vm.PlayPauseCommand.Execute(null);
+
+        _vm.BeginSettingsHandoff();
+        var dialog = new OnboardingWindow(_vm.SettingsStore, _vm.CurrentSettings);
+        await dialog.ShowDialog(this);
+
+        if (dialog.Result is null)
+        {
+            _vm.EndSettingsHandoff();
+            return;
+        }
+
+        try
+        {
+            var executable = Environment.ProcessPath;
+            if (string.IsNullOrWhiteSpace(executable))
+            {
+                _vm.Status = "设置已保存，请手动重启 LINL 使其生效。";
+                return;
+            }
+
+            if (string.Equals(Path.GetFileNameWithoutExtension(executable), "dotnet", StringComparison.OrdinalIgnoreCase))
+            {
+                _vm.Status = "设置已保存，请手动重启 LINL 使其生效。";
+                return;
+            }
+
+            Process.Start(new ProcessStartInfo(executable)
+            {
+                UseShellExecute = true,
+                WorkingDirectory = AppContext.BaseDirectory
+            });
+            Close();
+        }
+        catch (Exception ex)
+        {
+            _vm.Status = $"设置已保存，但自动重启失败，请手动重启：{ex.Message}";
         }
     }
 

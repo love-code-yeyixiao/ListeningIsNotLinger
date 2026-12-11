@@ -1,0 +1,186 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="LINL.Views.OnboardingWindow"
+        Width="820" Height="650"
+        MinWidth="820" MinHeight="650"
+        CanResize="False"
+        Title="LINL · 首次设置"
+        WindowStartupLocation="CenterScreen"
+        Icon="avares://LINL/Assets/linl.png"
+        Background="{StaticResource AppBackgroundBrush}">
+  <Grid>
+    <Border IsHitTestVisible="False" Height="420" VerticalAlignment="Top"
+            Background="{StaticResource TopWashBrush}" />
+    <Border IsHitTestVisible="False" Height="380" VerticalAlignment="Bottom"
+            Background="{StaticResource BottomWashBrush}" />
+
+    <Grid Margin="30,24,30,22" RowDefinitions="Auto,20,*,20,Auto">
+      <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto">
+        <StackPanel Orientation="Horizontal" Spacing="12">
+          <Border Width="46" Height="46" CornerRadius="15" Classes="logo"
+                  Background="{StaticResource AccentGradientBrush}">
+            <TextBlock Text="L" FontSize="24" FontWeight="Black"
+                       Foreground="{StaticResource AccentInkBrush}"
+                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+          <StackPanel VerticalAlignment="Center" Spacing="2">
+            <TextBlock Text="欢迎使用 LINL" FontSize="19" FontWeight="SemiBold" />
+            <TextBlock Text="首次设置 · 大约 1 分钟" Classes="muted" />
+          </StackPanel>
+        </StackPanel>
+
+        <Border Grid.Column="2" Classes="pill" VerticalAlignment="Center">
+          <TextBlock x:Name="StepBadge" Text="1 / 3" FontSize="12" FontWeight="SemiBold" />
+        </Border>
+      </Grid>
+
+      <Border Grid.Row="2" Classes="card" Padding="30,26">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+          <Grid>
+            <!-- Step 1: welcome -->
+            <StackPanel x:Name="WelcomePanel" Spacing="16">
+              <StackPanel Spacing="7">
+                <TextBlock Text="让听力播放只剩一件事" FontSize="30" FontWeight="SemiBold" />
+                <TextBlock Text="选好文件夹，设好顺序和遍数，LINL 把定时、提醒和接续都接过去。"
+                           Classes="muted" FontSize="13" TextWrapping="Wrap" />
+              </StackPanel>
+
+              <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto">
+                <Border Classes="path-box" Margin="0,0,6,6">
+                  <StackPanel Spacing="4">
+                    <TextBlock Text="文件夹直读" FontWeight="SemiBold" />
+                    <TextBlock Text="自动按阿拉伯、中文或天干序号排好音频。"
+                               Classes="tiny" TextWrapping="Wrap" />
+                  </StackPanel>
+                </Border>
+                <Border Classes="path-box" Grid.Column="1" Margin="6,0,0,6">
+                  <StackPanel Spacing="4">
+                    <TextBlock Text="三遍播放" FontWeight="SemiBold" />
+                    <TextBlock Text="每篇 1 / 2 / 3 遍，课堂听力直接开播。"
+                               Classes="tiny" TextWrapping="Wrap" />
+                  </StackPanel>
+                </Border>
+                <Border Classes="path-box" Grid.Row="1" Margin="0,6,6,0">
+                  <StackPanel Spacing="4">
+                    <TextBlock Text="定时与接续" FontWeight="SemiBold" />
+                    <TextBlock Text="到点自动开始，快播完时提醒，并接续下一文件夹。"
+                               Classes="tiny" TextWrapping="Wrap" />
+                  </StackPanel>
+                </Border>
+                <Border Classes="path-box" Grid.Row="1" Grid.Column="1" Margin="6,6,0,0">
+                  <StackPanel Spacing="4">
+                    <TextBlock Text="断点续播" FontWeight="SemiBold" />
+                    <TextBlock Text="退出程序后再次打开，从上次音频和位置继续。"
+                               Classes="tiny" TextWrapping="Wrap" />
+                  </StackPanel>
+                </Border>
+              </Grid>
+
+              <Border Classes="divider" />
+              <TextBlock Text="接下来选择配置文件的位置，再设置一个默认听力文件夹即可。"
+                         Classes="tiny" TextWrapping="Wrap" />
+            </StackPanel>
+
+            <!-- Step 2: storage -->
+            <StackPanel x:Name="StoragePanel" Spacing="14" IsVisible="False">
+              <StackPanel Spacing="7">
+                <TextBlock Text="配置文件放在哪里？" FontSize="28" FontWeight="SemiBold" />
+                <TextBlock Text="标准模式适合普通安装；便携模式适合 U 盘或免安装目录，配置跟着程序走。"
+                           Classes="muted" FontSize="13" TextWrapping="Wrap" />
+              </StackPanel>
+
+              <Border Classes="path-box">
+                <RadioButton x:Name="StandardRadio" GroupName="Storage" IsChecked="True"
+                             AutomationProperties.AutomationId="StandardStorageRadio"
+                             HorizontalAlignment="Stretch">
+                  <StackPanel Spacing="4">
+                    <TextBlock Text="标准模式（推荐）" FontWeight="SemiBold" />
+                    <TextBlock Text="配置保存在当前 Windows 用户目录，程序升级或移动后仍然保留。"
+                               Classes="tiny" TextWrapping="Wrap" />
+                    <TextBlock x:Name="StandardPathText" Classes="tiny" TextWrapping="Wrap"
+                               Foreground="{StaticResource TextTertiaryBrush}" />
+                  </StackPanel>
+                </RadioButton>
+              </Border>
+
+              <Border Classes="path-box">
+                <RadioButton x:Name="PortableRadio" GroupName="Storage" HorizontalAlignment="Stretch"
+                             AutomationProperties.AutomationId="PortableStorageRadio">
+                  <StackPanel Spacing="4">
+                    <TextBlock Text="便携模式" FontWeight="SemiBold" />
+                    <TextBlock Text="配置保存在 LINL.exe 同目录，适合 U 盘、机房或免安装使用。"
+                               Classes="tiny" TextWrapping="Wrap" />
+                    <TextBlock x:Name="PortablePathText" Classes="tiny" TextWrapping="Wrap"
+                               Foreground="{StaticResource TextTertiaryBrush}" />
+                  </StackPanel>
+                </RadioButton>
+              </Border>
+
+              <TextBlock x:Name="StorageWarningText" Classes="warning" TextWrapping="Wrap"
+                         IsVisible="False" />
+              <TextBlock Text="提示：选择便携模式后，请把整个程序目录一起复制，设置和播放列表才会一起带走。"
+                         Classes="tiny" TextWrapping="Wrap" />
+            </StackPanel>
+
+            <!-- Step 3: quick start -->
+            <StackPanel x:Name="QuickPanel" Spacing="16" IsVisible="False">
+              <StackPanel Spacing="7">
+                <TextBlock Text="先设置几件小事" FontSize="28" FontWeight="SemiBold" />
+                <TextBlock Text="这些都可以稍后在主页修改，现在只是让第一次播放更顺手。"
+                           Classes="muted" FontSize="13" TextWrapping="Wrap" />
+              </StackPanel>
+
+              <StackPanel Spacing="6">
+                <TextBlock Text="默认听力文件夹（可选）" Classes="label" />
+                <Border Classes="path-box">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock x:Name="FolderPathText" Text="暂不选择，稍后设置" TextWrapping="Wrap"
+                               MaxLines="2" VerticalAlignment="Center" />
+                    <Button Grid.Column="1" Content="选择文件夹…" Classes="ghost"
+                            AutomationProperties.AutomationId="OnboardingChooseFolderButton"
+                            Click="ChooseFolder_Click" Margin="12,0,0,0" />
+                  </Grid>
+                </Border>
+              </StackPanel>
+
+              <Grid ColumnDefinitions="*,*">
+                <StackPanel Spacing="6" Margin="0,0,6,0">
+                  <TextBlock Text="默认每篇播放" Classes="label" />
+                  <ComboBox x:Name="RepeatComboBox" SelectedIndex="2" HorizontalAlignment="Stretch">
+                    <ComboBoxItem>1 遍</ComboBoxItem>
+                    <ComboBoxItem>2 遍</ComboBoxItem>
+                    <ComboBoxItem>3 遍</ComboBoxItem>
+                  </ComboBox>
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="6" Margin="6,0,0,0">
+                  <TextBlock Text="编号识别" Classes="label" />
+                  <CheckBox x:Name="RecognizeCheckBox" IsChecked="True"
+                            Content="识别一 / 壹 / 甲等中文序号" />
+                </StackPanel>
+              </Grid>
+
+              <Border Classes="path-box">
+                <TextBlock Text="完成之后，点击“选择文件夹…”就可以开始播放。"
+                           Classes="tiny" TextWrapping="Wrap" />
+              </Border>
+            </StackPanel>
+          </Grid>
+        </ScrollViewer>
+      </Border>
+
+      <Grid Grid.Row="4" ColumnDefinitions="*,Auto">
+        <Button x:Name="SkipButton" Content="跳过引导" Classes="ghost"
+                AutomationProperties.AutomationId="OnboardingSkipButton"
+                Click="Skip_Click" VerticalAlignment="Center" />
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+          <Button x:Name="BackButton" Content="上一步" Classes="ghost"
+                  AutomationProperties.AutomationId="OnboardingBackButton"
+                  Click="Back_Click" IsVisible="False" />
+          <Button x:Name="NextButton" Content="开始设置" Classes="accent"
+                  AutomationProperties.AutomationId="OnboardingNextButton"
+                  Click="Next_Click" />
+        </StackPanel>
+      </Grid>
+    </Grid>
+  </Grid>
+</Window>

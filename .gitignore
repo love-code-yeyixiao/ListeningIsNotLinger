@@ -42,3 +42,8 @@ desktop.ini
 # Logs and local files
 *.log
 *.tmp
+
+# Portable mode runtime data
+settings.json
+portable.mode
+error.log

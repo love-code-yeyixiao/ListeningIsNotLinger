@@ -22,7 +22,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         AfterPlayAction.Restart
     ];
 
-    private readonly SettingsStore _store = new();
+    private readonly SettingsStore _store;
     private readonly AppSettings _settings;
     private readonly AudioPlayer _player;
     private readonly DispatcherTimer _timer;
@@ -38,13 +38,20 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     private int _playsDone;
     private bool _reminderShown;
     private bool _syncingScheduleTimeText;
+    private bool _suppressPersistence;
     private int CurrentIndex = -1;
     private double _pendingResumeSeconds;
     private long _lastProgressPersistAt;
 
     public MainWindowViewModel()
+        : this(SettingsStore.CreateDefault(), null)
     {
-        _settings = _store.Load();
+    }
+
+    public MainWindowViewModel(SettingsStore store, AppSettings? settings = null)
+    {
+        _store = store;
+        _settings = settings ?? store.Load();
         _player = new AudioPlayer();
         _player.PlaybackEnded += OnPlaybackEnded;
         _player.PlaybackError += OnPlaybackError;
@@ -238,6 +245,9 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
 
     public string FolderDisplay => string.IsNullOrWhiteSpace(ActiveFolder) ? "尚未选择文件夹" : ActiveFolder;
     public string NextFolderDisplay => string.IsNullOrWhiteSpace(NextFolder) ? "未设置接续文件夹" : NextFolder;
+    public string StorageModeText => _store.IsPortable
+        ? $"便携模式 · {_store.SettingsPath}"
+        : $"标准模式 · {_store.SettingsPath}";
     public string NowPlayingTitle => CurrentTrack?.Title ?? "还没有选择音频";
     public string NowPlayingFolder => CurrentTrack is null
         ? "等待开始"
@@ -259,6 +269,8 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     public double CurrentSpeed => SpeedOptions[Math.Clamp(SpeedIndex, 0, SpeedOptions.Length - 1)];
     public int ReminderFileCount => ReminderOptions[Math.Clamp(ReminderCountIndex, 0, ReminderOptions.Length - 1)];
     public AfterPlayAction SelectedAfterAction => AfterActionOptions[Math.Clamp(AfterActionIndex, 0, AfterActionOptions.Length - 1)];
+    public SettingsStore SettingsStore => _store;
+    public AppSettings CurrentSettings => _settings;
 
     public bool IsUserSeeking { get; set; }
 
@@ -788,6 +800,22 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
 
         _player.SeekTo(TimeSpan.FromSeconds(PositionSeconds));
         UpdateProgressFromPlayer();
+    }
+
+    public void BeginSettingsHandoff()
+    {
+        _suppressPersistence = true;
+        _timer.Stop();
+        CancelPendingWork();
+    }
+
+    public void EndSettingsHandoff()
+    {
+        if (_disposed)
+            return;
+
+        _suppressPersistence = false;
+        _timer.Start();
     }
 
     private void RefreshTracks(bool silent = false)
@@ -1395,7 +1423,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
 
     private void PersistSettings()
     {
-        if (_suppressReactions)
+        if (_suppressReactions || _suppressPersistence)
             return;
 
         _settings.FolderPath = ActiveFolder;
@@ -1420,7 +1448,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
 
     private void PersistPlaybackProgress(bool force = false)
     {
-        if (_disposed)
+        if (_disposed || _suppressPersistence)
             return;
 
         var now = Environment.TickCount64;
@@ -1600,7 +1628,8 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         _disposed = true;
         _timer.Stop();
         CancelPendingWork();
-        PersistSettings();
+        if (!_suppressPersistence)
+            PersistSettings();
         _player.PlaybackEnded -= OnPlaybackEnded;
         _player.PlaybackError -= OnPlaybackError;
         _player.Dispose();
