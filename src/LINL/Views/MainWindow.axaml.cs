@@ -177,6 +177,13 @@ public partial class MainWindow : Window
             Width = Math.Max(MinWidth, maxWidth);
         if (Height > maxHeight)
             Height = Math.Max(MinHeight, maxHeight);
+
+        if (_vm.CurrentTrack is { } track)
+        {
+            var index = _vm.Tracks.IndexOf(track);
+            if (index >= 0)
+                Dispatcher.UIThread.Post(() => PlaylistList.ScrollIntoView(index), DispatcherPriority.Background);
+        }
     }
 
     protected override void OnClosed(EventArgs e)

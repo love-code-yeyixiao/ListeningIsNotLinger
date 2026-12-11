@@ -29,6 +29,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
 
     private CancellationTokenSource? _replayCts;
     private CancellationTokenSource? _finishCts;
+    private CancellationTokenSource? _resumeSeekCts;
     private bool _finishing;
     private bool _scheduleTriggered;
     private bool _suppressReactions;
@@ -38,6 +39,8 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     private bool _reminderShown;
     private bool _syncingScheduleTimeText;
     private int CurrentIndex = -1;
+    private double _pendingResumeSeconds;
+    private long _lastProgressPersistAt;
 
     public MainWindowViewModel()
     {
@@ -87,12 +90,14 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         if (!string.IsNullOrWhiteSpace(ActiveFolder))
             RefreshTracks(silent: true);
 
+        RestorePlaybackProgress();
+
         if (_player.InitializationError is not null)
         {
             AudioError = $"音频引擎初始化失败：{_player.InitializationError}";
             Status = "音频引擎不可用，但仍可管理播放列表与定时设置。";
         }
-        else
+        else if (!HasRestoredProgress)
         {
             Status = Tracks.Count > 0
                 ? $"已载入 {Tracks.Count} 个音频，点击播放即可开始。"
@@ -132,6 +137,10 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(PlaybackStateText))]
     private bool _isFolderCompleted;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PlaybackStateText))]
+    private bool _hasRestoredProgress;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsSidebarVisible))]
@@ -234,7 +243,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         ? "等待开始"
         : Path.GetFileName(Path.GetDirectoryName(CurrentTrack.FilePath)) ?? "当前文件夹";
     public string PlayPauseGlyph => IsPlaying ? "❚❚" : "▶";
-    public string PlaybackStateText => IsPlaying ? "播放中" : IsPaused ? "已暂停" : IsFolderCompleted ? "已完成" : "待机";
+    public string PlaybackStateText => IsPlaying ? "播放中" : IsPaused ? "已暂停" : IsFolderCompleted ? "已完成" : HasRestoredProgress ? "已恢复" : "待机";
     public string VolumeText => $"{(int)Math.Round(Volume)}%";
     public bool IsSidebarVisible => !IsPresentationMode;
     public bool HasAudioError => !string.IsNullOrWhiteSpace(AudioError);
@@ -406,10 +415,17 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         if (_updatingPosition || _suppressReactions || CurrentTrack is null)
             return;
 
-        if (_player.IsAvailable)
-            _player.SeekTo(TimeSpan.FromSeconds(value));
+        var clamped = Math.Max(0, value);
+        PositionText = FormatTime(TimeSpan.FromSeconds(clamped));
 
-        PositionText = FormatTime(TimeSpan.FromSeconds(value));
+        if (HasRestoredProgress && !IsPlaying && !IsPaused)
+        {
+            _pendingResumeSeconds = clamped;
+            return;
+        }
+
+        if (_player.IsAvailable)
+            _player.SeekTo(TimeSpan.FromSeconds(clamped));
     }
 
     [RelayCommand]
@@ -427,6 +443,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             IsPlaying = false;
             IsPaused = true;
             Status = "已暂停。";
+            PersistPlaybackProgress(force: true);
             return;
         }
 
@@ -486,10 +503,13 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         IsPlaying = false;
         IsPaused = false;
         IsFolderCompleted = false;
+        _pendingResumeSeconds = 0;
+        HasRestoredProgress = false;
         _playsDone = 0;
         ResetProgress();
         UpdateRepeatProgressText();
         Status = "已停止。";
+        PersistPlaybackProgress(force: true);
     }
 
     [RelayCommand]
@@ -547,6 +567,8 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         IsPlaying = false;
         IsPaused = false;
         IsFolderCompleted = false;
+        _pendingResumeSeconds = 0;
+        HasRestoredProgress = false;
         CurrentTrack?.IsCurrent = false;
         CurrentTrack = null;
         CurrentIndex = -1;
@@ -673,6 +695,8 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         IsPlaying = false;
         IsPaused = false;
         IsFolderCompleted = false;
+        _pendingResumeSeconds = 0;
+        HasRestoredProgress = false;
         _playsDone = 0;
         CurrentTrack?.IsCurrent = false;
         CurrentTrack = null;
@@ -725,6 +749,24 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         if (CurrentTrack is null || !_player.IsAvailable)
             return;
 
+        if (HasRestoredProgress && !IsPlaying && !IsPaused)
+        {
+            var target = Math.Clamp(PositionSeconds + seconds, 0, Math.Max(0, DurationSeconds));
+            _pendingResumeSeconds = target;
+            _updatingPosition = true;
+            try
+            {
+                PositionSeconds = target;
+                PositionText = FormatTime(TimeSpan.FromSeconds(target));
+            }
+            finally
+            {
+                _updatingPosition = false;
+            }
+            PersistPlaybackProgress(force: true);
+            return;
+        }
+
         _player.SeekBy(TimeSpan.FromSeconds(seconds));
         UpdateProgressFromPlayer();
     }
@@ -736,6 +778,13 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         IsUserSeeking = false;
         if (CurrentTrack is null || !_player.IsAvailable)
             return;
+
+        if (HasRestoredProgress && !IsPlaying && !IsPaused)
+        {
+            _pendingResumeSeconds = PositionSeconds;
+            PersistPlaybackProgress(force: true);
+            return;
+        }
 
         _player.SeekTo(TimeSpan.FromSeconds(PositionSeconds));
         UpdateProgressFromPlayer();
@@ -849,6 +898,8 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
 
         CancelPendingWork();
+        _pendingResumeSeconds = 0;
+        HasRestoredProgress = false;
         if (CurrentTrack is not null && !ReferenceEquals(CurrentTrack, track))
             CurrentTrack.IsCurrent = false;
 
@@ -869,13 +920,37 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         if (CurrentTrack is null || !_player.IsAvailable)
             return;
 
-        _player.PlayFile(CurrentTrack.FilePath);
+        var resumeAt = Math.Max(0, _pendingResumeSeconds);
+        _pendingResumeSeconds = 0;
+        HasRestoredProgress = false;
+
+        _player.PlayFile(CurrentTrack.FilePath, resumeAt);
         IsPlaying = true;
         IsPaused = false;
+
+        if (resumeAt > 0.2)
+        {
+            _updatingPosition = true;
+            try
+            {
+                PositionSeconds = resumeAt;
+                PositionText = FormatTime(TimeSpan.FromSeconds(resumeAt));
+            }
+            finally
+            {
+                _updatingPosition = false;
+            }
+
+            ScheduleResumeSeek(resumeAt, CurrentTrack);
+        }
+
         UpdateRepeatProgressText();
         Status = RepeatCount > 1
             ? $"正在播放：{CurrentTrack.Title} · 第 {_playsDone + 1} / {RepeatCount} 遍"
             : $"正在播放：{CurrentTrack.Title}";
+
+        if (resumeAt > 0.2)
+            Status += $"（从 {FormatTime(TimeSpan.FromSeconds(resumeAt))} 继续）";
     }
 
     private void OnPlaybackEnded(object? sender, EventArgs e)
@@ -968,12 +1043,15 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         IsPaused = false;
         IsFolderCompleted = true;
         _playsDone = 0;
+        _pendingResumeSeconds = 0;
+        HasRestoredProgress = false;
         ResetProgress();
         UpdateRepeatProgressText();
         RepeatProgressText = "本文件夹播放完成";
         CurrentTrack?.IsCurrent = false;
         ReminderVisible = false;
         OnPropertyChanged(nameof(PlaybackStateText));
+        PersistPlaybackProgress(force: true);
 
         var next = NextFolder;
         if (!string.IsNullOrWhiteSpace(next) && AutoContinue && !PathsEqual(next, ActiveFolder))
@@ -1113,6 +1191,9 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         UpdateProgressFromPlayer();
         UpdateScheduleStatus();
         TryTriggerSchedule();
+
+        if (IsPlaying || IsPaused)
+            PersistPlaybackProgress();
     }
 
     private void UpdateProgressFromPlayer()
@@ -1305,6 +1386,9 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         _finishCts?.Cancel();
         _finishCts?.Dispose();
         _finishCts = null;
+        _resumeSeekCts?.Cancel();
+        _resumeSeekCts?.Dispose();
+        _resumeSeekCts = null;
         _finishing = false;
         _scheduleTriggered = false;
     }
@@ -1329,7 +1413,135 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         _settings.ScheduledAt = GetScheduledAt();
         _settings.AfterAction = SelectedAfterAction;
         _settings.AfterActionArgument = AfterActionArgument;
+        CapturePlaybackProgress();
+        _lastProgressPersistAt = Environment.TickCount64;
         _store.Save(_settings);
+    }
+
+    private void PersistPlaybackProgress(bool force = false)
+    {
+        if (_disposed)
+            return;
+
+        var now = Environment.TickCount64;
+        if (!force && now - _lastProgressPersistAt < 5000)
+            return;
+
+        _lastProgressPersistAt = now;
+        CapturePlaybackProgress();
+        _store.Save(_settings);    }
+
+    private void CapturePlaybackProgress()
+    {
+        if (CurrentTrack is null || IsFolderCompleted)
+        {
+            _settings.PlaybackTrackPath = null;
+            _settings.PlaybackPositionSeconds = 0;
+            _settings.PlaybackDurationSeconds = 0;
+            _settings.PlaybackRepeatIndex = 0;
+            return;
+        }
+
+        var position = Math.Max(0, PositionSeconds);
+        if (_player.IsAvailable && (IsPlaying || IsPaused))
+        {
+            var playerPosition = _player.TimeMilliseconds / 1000.0;
+            if (playerPosition > 0.01)
+                position = playerPosition;
+        }
+
+        var duration = Math.Max(0, DurationSeconds);
+        if (_player.IsAvailable && _player.LengthMilliseconds > 0)
+            duration = _player.LengthMilliseconds / 1000.0;
+
+        _settings.PlaybackTrackPath = CurrentTrack.FilePath;
+        _settings.PlaybackPositionSeconds = position;
+        _settings.PlaybackDurationSeconds = duration;
+        _settings.PlaybackRepeatIndex = Math.Clamp(_playsDone, 0, 2);
+    }
+
+    private void RestorePlaybackProgress()
+    {
+        if (Tracks.Count == 0 || string.IsNullOrWhiteSpace(_settings.PlaybackTrackPath))
+            return;
+
+        var track = Tracks.FirstOrDefault(item => PathsEqual(item.FilePath, _settings.PlaybackTrackPath));
+        if (track is null)
+        {
+            _settings.PlaybackTrackPath = null;
+            _settings.PlaybackPositionSeconds = 0;
+            _settings.PlaybackDurationSeconds = 0;
+            _settings.PlaybackRepeatIndex = 0;
+            return;
+        }
+
+        var position = double.IsFinite(_settings.PlaybackPositionSeconds)
+            ? Math.Max(0, _settings.PlaybackPositionSeconds)
+            : 0;
+        var duration = double.IsFinite(_settings.PlaybackDurationSeconds)
+            ? Math.Max(0, _settings.PlaybackDurationSeconds)
+            : 0;
+
+        CurrentIndex = Tracks.IndexOf(track);
+        CurrentTrack = track;
+        track.IsCurrent = true;
+        SelectedTrack = track;
+        _playsDone = Math.Clamp(_settings.PlaybackRepeatIndex, 0, Math.Max(0, RepeatCount - 1));
+        _pendingResumeSeconds = position;
+        HasRestoredProgress = true;
+        IsPlaying = false;
+        IsPaused = false;
+        IsFolderCompleted = false;
+
+        _updatingPosition = true;
+        try
+        {
+            DurationSeconds = Math.Max(duration, position > 0 ? position + 1 : 1);
+            PositionSeconds = position;
+            PositionText = FormatTime(TimeSpan.FromSeconds(position));
+            DurationText = FormatTime(TimeSpan.FromSeconds(DurationSeconds));
+        }
+        finally
+        {
+            _updatingPosition = false;
+        }
+
+        UpdateRepeatProgressText();
+        Status = position > 0.2
+            ? $"已恢复上次进度：{track.Title} · {FormatTime(TimeSpan.FromSeconds(position))}"
+            : $"已恢复上次音频：{track.Title}，点击播放继续。";
+    }
+
+    private void ScheduleResumeSeek(double seconds, TrackItem track)
+    {
+        _resumeSeekCts?.Cancel();
+        _resumeSeekCts?.Dispose();
+        _resumeSeekCts = new CancellationTokenSource();
+        _ = ApplyResumeSeekAsync(seconds, track, _resumeSeekCts.Token);
+    }
+
+    private async Task ApplyResumeSeekAsync(double seconds, TrackItem track, CancellationToken token)
+    {
+        try
+        {
+            await Task.Delay(700, token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        if (token.IsCancellationRequested || _disposed)
+            return;
+
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            if (token.IsCancellationRequested || _disposed || !ReferenceEquals(CurrentTrack, track))
+                return;
+
+            if (_player.IsAvailable && _player.LengthMilliseconds > 0)
+                _player.SeekTo(TimeSpan.FromSeconds(seconds));
+        });
     }
 
     private static int IndexOfSpeed(double speed)

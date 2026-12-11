@@ -35,6 +35,10 @@ public sealed class AppSettings
     public DateTimeOffset? ScheduledAt { get; set; }
     public AfterPlayAction AfterAction { get; set; }
     public string AfterActionArgument { get; set; } = string.Empty;
+    public string? PlaybackTrackPath { get; set; }
+    public double PlaybackPositionSeconds { get; set; }
+    public double PlaybackDurationSeconds { get; set; }
+    public int PlaybackRepeatIndex { get; set; }
 }
 
 public sealed partial class TrackItem : ObservableObject

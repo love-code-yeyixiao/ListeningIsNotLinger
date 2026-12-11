@@ -2,7 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <Style Selector="Window">
     <Setter Property="Background" Value="{StaticResource AppBackgroundBrush}" />
-    <Setter Property="FontFamily" Value="Microsoft YaHei UI, Segoe UI" />
+    <Setter Property="FontFamily" Value="Inter, Microsoft YaHei UI, Segoe UI Variable Text, Segoe UI" />
     <Setter Property="FontSize" Value="14" />
   </Style>
 
@@ -25,7 +25,7 @@
   </Style>
   <Style Selector="TextBlock.card-title">
     <Setter Property="FontSize" Value="15" />
-    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="FontWeight" Value="SemiBold" />
     <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
   </Style>
   <Style Selector="TextBlock.accent">
@@ -40,65 +40,86 @@
     <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
     <Setter Property="BorderBrush" Value="{StaticResource BorderBrushSoft}" />
     <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="18" />
-    <Setter Property="Padding" Value="18" />
+    <Setter Property="CornerRadius" Value="24" />
+    <Setter Property="Padding" Value="20" />
+    <Setter Property="BoxShadow" Value="0 20 55 0 #3D000000" />
   </Style>
   <Style Selector="Border.player-card">
-    <Setter Property="Padding" Value="26,22" />
+    <Setter Property="Padding" Value="30,26" />
+    <Setter Property="BoxShadow" Value="0 26 70 0 #4A000000" />
   </Style>
-  <Style Selector="Border.path-box">
-    <Setter Property="Background" Value="{StaticResource SurfaceInsetBrush}" />
+  <Style Selector="Border.logo">
+    <Setter Property="BoxShadow" Value="0 12 30 0 #554FE3C5" />
+  </Style>
+  <Style Selector="Border.footer">
+    <Setter Property="Background" Value="#D90C1721" />
     <Setter Property="BorderBrush" Value="{StaticResource BorderBrushSoft}" />
     <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="10" />
-    <Setter Property="Padding" Value="11,9" />
+    <Setter Property="CornerRadius" Value="15" />
+    <Setter Property="Padding" Value="14,11" />
+  </Style>
+  <Style Selector="Border.path-box">
+    <Setter Property="Background" Value="#9E0B141E" />
+    <Setter Property="BorderBrush" Value="{StaticResource BorderBrushSoft}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="14" />
+    <Setter Property="Padding" Value="13,11" />
   </Style>
   <Style Selector="Border.pill">
-    <Setter Property="Background" Value="{StaticResource AccentSoftBrush}" />
-    <Setter Property="BorderBrush" Value="#275B55" />
+    <Setter Property="Background" Value="#B30E1B26" />
+    <Setter Property="BorderBrush" Value="{StaticResource BorderBrushSoft}" />
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="CornerRadius" Value="999" />
-    <Setter Property="Padding" Value="10,4" />
+    <Setter Property="Padding" Value="11,5" />
   </Style>
   <Style Selector="Border.divider">
     <Setter Property="Height" Value="1" />
     <Setter Property="Background" Value="{StaticResource BorderBrushSoft}" />
-    <Setter Property="Margin" Value="0,4" />
+    <Setter Property="Margin" Value="0,5" />
+    <Setter Property="Opacity" Value="0.75" />
   </Style>
   <Style Selector="Border.reminder-banner">
     <Setter Property="Background" Value="{StaticResource WarningSoftBrush}" />
     <Setter Property="BorderBrush" Value="{StaticResource WarningBorderBrush}" />
     <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="12" />
-    <Setter Property="Padding" Value="14,10" />
+    <Setter Property="CornerRadius" Value="16" />
+    <Setter Property="Padding" Value="16,12" />
+    <Setter Property="BoxShadow" Value="0 12 32 0 #33000000" />
   </Style>
   <Style Selector="Border.error-banner">
     <Setter Property="Background" Value="{StaticResource DangerSoftBrush}" />
     <Setter Property="BorderBrush" Value="#6A3034" />
     <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="12" />
-    <Setter Property="Padding" Value="14,10" />
+    <Setter Property="CornerRadius" Value="16" />
+    <Setter Property="Padding" Value="16,12" />
   </Style>
   <Style Selector="Border.track">
-    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Background" Value="#5C0D1823" />
     <Setter Property="BorderBrush" Value="Transparent" />
     <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="10" />
-    <Setter Property="Padding" Value="12,9" />
-    <Setter Property="Margin" Value="0,0,0,6" />
+    <Setter Property="CornerRadius" Value="14" />
+    <Setter Property="Padding" Value="14,11" />
+    <Setter Property="Margin" Value="0,0,0,7" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.18" />
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.18" />
+      </Transitions>
+    </Setter>
   </Style>
   <Style Selector="Border.track:pointerover">
-    <Setter Property="Background" Value="{StaticResource SurfaceRaisedBrush}" />
+    <Setter Property="Background" Value="#B3162634" />
+    <Setter Property="BorderBrush" Value="#2A4055" />
   </Style>
   <Style Selector="Border.track.current">
-    <Setter Property="Background" Value="#122B29" />
-    <Setter Property="BorderBrush" Value="#2C6A62" />
+    <Setter Property="Background" Value="{StaticResource TrackCurrentBrush}" />
+    <Setter Property="BorderBrush" Value="#2E655E" />
   </Style>
   <Style Selector="Border.track-number">
-    <Setter Property="Width" Value="34" />
-    <Setter Property="Height" Value="34" />
-    <Setter Property="CornerRadius" Value="9" />
-    <Setter Property="Background" Value="{StaticResource SurfaceInsetBrush}" />
+    <Setter Property="Width" Value="36" />
+    <Setter Property="Height" Value="36" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="Background" Value="#B30B141E" />
     <Setter Property="VerticalAlignment" Value="Center" />
   </Style>
   <Style Selector="Border.track.current Border.track-number">
@@ -107,29 +128,35 @@
   <Style Selector="TextBlock.now-tag">
     <Setter Property="Foreground" Value="{StaticResource AccentBrush}" />
     <Setter Property="FontSize" Value="11" />
-    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="FontWeight" Value="SemiBold" />
     <Setter Property="VerticalAlignment" Value="Center" />
   </Style>
 
   <Style Selector="Button">
     <Setter Property="Background" Value="{StaticResource SurfaceRaisedBrush}" />
-    <Setter Property="Foreground" Value="#DCE7F2" />
+    <Setter Property="Foreground" Value="#DFE9F3" />
     <Setter Property="BorderBrush" Value="{StaticResource BorderBrushStrong}" />
     <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="9" />
-    <Setter Property="Padding" Value="13,8" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="Padding" Value="14,9" />
     <Setter Property="FontSize" Value="13" />
     <Setter Property="FontWeight" Value="SemiBold" />
     <Setter Property="HorizontalContentAlignment" Value="Center" />
     <Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.18" />
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.18" />
+      </Transitions>
+    </Setter>
   </Style>
   <Style Selector="Button:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="Background" Value="#223244" />
-    <Setter Property="BorderBrush" Value="#3A5168" />
+    <Setter Property="Background" Value="#223548" />
+    <Setter Property="BorderBrush" Value="#3C566D" />
   </Style>
   <Style Selector="Button:pressed /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="Background" Value="#16222E" />
+    <Setter Property="Background" Value="#14212D" />
   </Style>
   <Style Selector="Button.accent">
     <Setter Property="Background" Value="{StaticResource AccentGradientBrush}" />
@@ -142,12 +169,12 @@
     <Setter Property="BorderBrush" Value="Transparent" />
   </Style>
   <Style Selector="Button.ghost">
-    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Background" Value="#660E1924" />
     <Setter Property="BorderBrush" Value="{StaticResource BorderBrushSoft}" />
     <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
   </Style>
   <Style Selector="Button.ghost:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="Background" Value="{StaticResource SurfaceRaisedBrush}" />
+    <Setter Property="Background" Value="#B3162634" />
     <Setter Property="BorderBrush" Value="{StaticResource BorderBrushStrong}" />
   </Style>
   <Style Selector="Button.danger">
@@ -156,18 +183,18 @@
     <Setter Property="Foreground" Value="{StaticResource DangerBrush}" />
   </Style>
   <Style Selector="Button.transport">
-    <Setter Property="Width" Value="50" />
-    <Setter Property="Height" Value="50" />
+    <Setter Property="Width" Value="52" />
+    <Setter Property="Height" Value="52" />
     <Setter Property="Padding" Value="0" />
-    <Setter Property="CornerRadius" Value="25" />
-    <Setter Property="FontSize" Value="21" />
+    <Setter Property="CornerRadius" Value="26" />
+    <Setter Property="FontSize" Value="20" />
     <Setter Property="Background" Value="{StaticResource SurfaceRaisedBrush}" />
     <Setter Property="BorderBrush" Value="{StaticResource BorderBrushSoft}" />
   </Style>
   <Style Selector="Button.transport.primary">
-    <Setter Property="Width" Value="78" />
-    <Setter Property="Height" Value="78" />
-    <Setter Property="CornerRadius" Value="39" />
+    <Setter Property="Width" Value="82" />
+    <Setter Property="Height" Value="82" />
+    <Setter Property="CornerRadius" Value="41" />
     <Setter Property="FontSize" Value="32" />
     <Setter Property="FontWeight" Value="Bold" />
     <Setter Property="Background" Value="{StaticResource AccentGradientBrush}" />
@@ -178,27 +205,28 @@
     <Setter Property="Background" Value="{StaticResource AccentStrongBrush}" />
   </Style>
   <Style Selector="Button.icon">
-    <Setter Property="Width" Value="36" />
-    <Setter Property="Height" Value="36" />
+    <Setter Property="Width" Value="38" />
+    <Setter Property="Height" Value="38" />
     <Setter Property="Padding" Value="0" />
     <Setter Property="FontSize" Value="16" />
+    <Setter Property="CornerRadius" Value="12" />
   </Style>
 
   <Style Selector="TextBox">
     <Setter Property="Background" Value="{StaticResource SurfaceInsetBrush}" />
     <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
     <Setter Property="BorderBrush" Value="{StaticResource BorderBrushStrong}" />
-    <Setter Property="CornerRadius" Value="9" />
-    <Setter Property="MinHeight" Value="40" />
-    <Setter Property="Padding" Value="10,8" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="MinHeight" Value="42" />
+    <Setter Property="Padding" Value="12,9" />
   </Style>
   <Style Selector="ComboBox">
     <Setter Property="Background" Value="{StaticResource SurfaceInsetBrush}" />
     <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
     <Setter Property="BorderBrush" Value="{StaticResource BorderBrushStrong}" />
-    <Setter Property="CornerRadius" Value="9" />
-    <Setter Property="MinHeight" Value="38" />
-    <Setter Property="Padding" Value="10,4" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="MinHeight" Value="40" />
+    <Setter Property="Padding" Value="12,4" />
   </Style>
   <Style Selector="CheckBox">
     <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
@@ -207,21 +235,21 @@
   <Style Selector="DatePicker, TimePicker">
     <Setter Property="Background" Value="{StaticResource SurfaceInsetBrush}" />
     <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
-    <Setter Property="CornerRadius" Value="9" />
-    <Setter Property="MinHeight" Value="38" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="MinHeight" Value="40" />
   </Style>
   <Style Selector="CalendarDatePicker">
     <Setter Property="Background" Value="{StaticResource SurfaceInsetBrush}" />
     <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
     <Setter Property="BorderBrush" Value="{StaticResource BorderBrushStrong}" />
-    <Setter Property="CornerRadius" Value="9" />
-    <Setter Property="MinHeight" Value="38" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="MinHeight" Value="40" />
   </Style>
   <Style Selector="Slider">
-    <Setter Property="MinHeight" Value="28" />
+    <Setter Property="MinHeight" Value="30" />
   </Style>
   <Style Selector="Slider.seek">
-    <Setter Property="MinHeight" Value="32" />
+    <Setter Property="MinHeight" Value="34" />
   </Style>
   <Style Selector="ListBox">
     <Setter Property="Background" Value="Transparent" />
@@ -241,10 +269,10 @@
     <Setter Property="Background" Value="Transparent" />
   </Style>
   <Style Selector="ToolTip">
-    <Setter Property="Background" Value="#1D2A38" />
+    <Setter Property="Background" Value="#1E3042" />
     <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
     <Setter Property="BorderBrush" Value="{StaticResource BorderBrushStrong}" />
-    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="CornerRadius" Value="10" />
     <Setter Property="FontSize" Value="12" />
   </Style>
 </Styles>

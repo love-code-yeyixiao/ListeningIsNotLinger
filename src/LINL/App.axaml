@@ -3,35 +3,64 @@
              x:Class="LINL.App"
              RequestedThemeVariant="Dark">
   <Application.Resources>
-    <Color x:Key="SystemAccentColor">#4FD1C5</Color>
-    <Color x:Key="SystemAccentColorLight1">#6FE0D5</Color>
-    <Color x:Key="SystemAccentColorLight2">#8AE9E0</Color>
-    <Color x:Key="SystemAccentColorLight3">#A8F0E9</Color>
-    <Color x:Key="SystemAccentColorDark1">#37B9AE</Color>
-    <Color x:Key="SystemAccentColorDark2">#289E95</Color>
-    <Color x:Key="SystemAccentColorDark3">#1C837B</Color>
+    <Color x:Key="SystemAccentColor">#6CE8CE</Color>
+    <Color x:Key="SystemAccentColorLight1">#8DF0DC</Color>
+    <Color x:Key="SystemAccentColorLight2">#A8F5E6</Color>
+    <Color x:Key="SystemAccentColorLight3">#C2F9EF</Color>
+    <Color x:Key="SystemAccentColorDark1">#50CBB4</Color>
+    <Color x:Key="SystemAccentColorDark2">#37AE9A</Color>
+    <Color x:Key="SystemAccentColorDark3">#239282</Color>
 
-    <SolidColorBrush x:Key="AppBackgroundBrush" Color="#0A0F16" />
-    <SolidColorBrush x:Key="SurfaceBrush" Color="#111923" />
-    <SolidColorBrush x:Key="SurfaceRaisedBrush" Color="#16212D" />
-    <SolidColorBrush x:Key="SurfaceInsetBrush" Color="#0C141D" />
-    <SolidColorBrush x:Key="BorderBrushSoft" Color="#1D2A38" />
-    <SolidColorBrush x:Key="BorderBrushStrong" Color="#2B3D4F" />
-    <SolidColorBrush x:Key="TextPrimaryBrush" Color="#F3F7FB" />
-    <SolidColorBrush x:Key="TextSecondaryBrush" Color="#91A4B7" />
-    <SolidColorBrush x:Key="TextTertiaryBrush" Color="#65788C" />
-    <SolidColorBrush x:Key="AccentBrush" Color="#4FD1C5" />
-    <SolidColorBrush x:Key="AccentStrongBrush" Color="#6FE0D5" />
-    <SolidColorBrush x:Key="AccentInkBrush" Color="#061512" />
-    <SolidColorBrush x:Key="AccentSoftBrush" Color="#173A37" />
-    <SolidColorBrush x:Key="WarningBrush" Color="#FFC266" />
-    <SolidColorBrush x:Key="WarningSoftBrush" Color="#2B2214" />
-    <SolidColorBrush x:Key="WarningBorderBrush" Color="#6B4E1F" />
-    <SolidColorBrush x:Key="DangerBrush" Color="#FF7A7A" />
-    <SolidColorBrush x:Key="DangerSoftBrush" Color="#2D171A" />
+    <LinearGradientBrush x:Key="AppBackgroundBrush" StartPoint="0%,0%" EndPoint="100%,100%">
+      <GradientStop Color="#071018" Offset="0" />
+      <GradientStop Color="#0A1622" Offset="0.46" />
+      <GradientStop Color="#061019" Offset="1" />
+    </LinearGradientBrush>
+
+    <LinearGradientBrush x:Key="SurfaceBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+      <GradientStop Color="#14212E" Offset="0" />
+      <GradientStop Color="#0E1924" Offset="1" />
+    </LinearGradientBrush>
+
+    <LinearGradientBrush x:Key="SurfaceRaisedBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+      <GradientStop Color="#1B2B3A" Offset="0" />
+      <GradientStop Color="#152330" Offset="1" />
+    </LinearGradientBrush>
+
+    <LinearGradientBrush x:Key="TrackCurrentBrush" StartPoint="0%,0%" EndPoint="100%,100%">
+      <GradientStop Color="#193D38" Offset="0" />
+      <GradientStop Color="#112722" Offset="1" />
+    </LinearGradientBrush>
+
+    <LinearGradientBrush x:Key="TopWashBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+      <GradientStop Color="#354FE3C5" Offset="0" />
+      <GradientStop Color="#00101A24" Offset="1" />
+    </LinearGradientBrush>
+
+    <LinearGradientBrush x:Key="BottomWashBrush" StartPoint="0%,100%" EndPoint="0%,0%">
+      <GradientStop Color="#2A7B86FF" Offset="0" />
+      <GradientStop Color="#000A141E" Offset="1" />
+    </LinearGradientBrush>
+
+    <SolidColorBrush x:Key="SurfaceInsetBrush" Color="#0B141E" />
+    <SolidColorBrush x:Key="BorderBrushSoft" Color="#223445" />
+    <SolidColorBrush x:Key="BorderBrushStrong" Color="#30485C" />
+    <SolidColorBrush x:Key="TextPrimaryBrush" Color="#F4F8FC" />
+    <SolidColorBrush x:Key="TextSecondaryBrush" Color="#9AACC0" />
+    <SolidColorBrush x:Key="TextTertiaryBrush" Color="#6C8095" />
+    <SolidColorBrush x:Key="AccentBrush" Color="#6CE8CE" />
+    <SolidColorBrush x:Key="AccentStrongBrush" Color="#8DF0DC" />
+    <SolidColorBrush x:Key="AccentInkBrush" Color="#041411" />
+    <SolidColorBrush x:Key="AccentSoftBrush" Color="#163C38" />
+    <SolidColorBrush x:Key="WarningBrush" Color="#FFC86B" />
+    <SolidColorBrush x:Key="WarningSoftBrush" Color="#282113" />
+    <SolidColorBrush x:Key="WarningBorderBrush" Color="#6F5622" />
+    <SolidColorBrush x:Key="DangerBrush" Color="#FF8585" />
+    <SolidColorBrush x:Key="DangerSoftBrush" Color="#2B171A" />
+
     <LinearGradientBrush x:Key="AccentGradientBrush" StartPoint="0%,0%" EndPoint="100%,100%">
-      <GradientStop Color="#5BE3C7" Offset="0" />
-      <GradientStop Color="#9CE86B" Offset="1" />
+      <GradientStop Color="#6CE8CE" Offset="0" />
+      <GradientStop Color="#A6EE8B" Offset="1" />
     </LinearGradientBrush>
   </Application.Resources>
   <Application.Styles>

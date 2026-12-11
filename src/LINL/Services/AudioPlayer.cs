@@ -1,4 +1,5 @@
 using LibVLCSharp.Shared;
+using System.Globalization;
 
 namespace LINL.Services;
 
@@ -62,7 +63,7 @@ public sealed class AudioPlayer : IDisposable
         }
     }
 
-    public void PlayFile(string path)
+    public void PlayFile(string path, double startSeconds = 0)
     {
         if (_mediaPlayer is null || _libVlc is null)
             return;
@@ -73,6 +74,12 @@ public sealed class AudioPlayer : IDisposable
             _mediaPlayer.Stop();
             _currentMedia?.Dispose();
             _currentMedia = new Media(_libVlc, path, FromType.FromPath);
+            if (startSeconds > 0.2)
+            {
+                _currentMedia.AddOption(
+                    ":start-time=" + startSeconds.ToString("0.###", CultureInfo.InvariantCulture));
+            }
+
             _mediaPlayer.Play(_currentMedia);
             _mediaPlayer.Volume = _volume;
             _mediaPlayer.SetRate(_rate);
