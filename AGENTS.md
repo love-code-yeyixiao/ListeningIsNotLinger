@@ -75,7 +75,9 @@ dotnet publish src/LINL/LINL.csproj -c Release -r win-arm64 --self-contained fal
 ## 代码约定
 
 - C# 使用文件级 namespace、可空引用类型、集合表达式；遵循现有代码风格。
-- UI 使用 Avalonia XAML + 编译绑定，保持现有深色平滑风视觉语言。
+- UI 必须遵循 `docs/DESIGN.md`：Fluent 2 深色、单一强调色、紧凑排版，不添加渐变光晕、大圆角卡片、装饰性编号或营销式文案。
+- 设置区是可收起侧栏；播放开始时自动收起，顶部“设置”按钮可重新展开。
+- UI 使用 Avalonia XAML + 编译绑定，保持现有视觉语言。
 - 新增用户可见文本使用中文；代码标识符、提交信息使用英文。
 - 核心逻辑优先放到可测试的 `Services`，不要把所有逻辑塞进窗口 code-behind。
 - 修改设置字段时，同时处理：加载、保存、OOBE/向导、README/CHANGELOG。

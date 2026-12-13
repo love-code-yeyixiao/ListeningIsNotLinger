@@ -38,6 +38,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     private int _playsDone;
     private bool _reminderShown;
     private bool _syncingScheduleTimeText;
+    private bool _syncingScheduleDateText;
     private bool _suppressPersistence;
     private int CurrentIndex = -1;
     private double _pendingResumeSeconds;
@@ -101,14 +102,14 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
 
         if (_player.InitializationError is not null)
         {
-            AudioError = $"音频引擎初始化失败：{_player.InitializationError}";
-            Status = "音频引擎不可用，但仍可管理播放列表与定时设置。";
+            AudioError = "音频引擎不可用，播放功能已禁用。";
+            Status = "音频引擎不可用";
         }
         else if (!HasRestoredProgress)
         {
             Status = Tracks.Count > 0
-                ? $"已载入 {Tracks.Count} 个音频，点击播放即可开始。"
-                : "就绪。选择听力文件夹后即可开始。";
+                ? $"已载入 {Tracks.Count} 个音频"
+                : "就绪";
         }
 
         _player.Volume = (int)Math.Round(Volume);
@@ -154,6 +155,10 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     private bool _isPresentationMode;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsSidebarVisible))]
+    private bool _isSidebarCollapsed;
+
+    [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(VolumeText))]
     private double _volume = 80;
 
@@ -173,7 +178,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     private string _durationText = "00:00";
 
     [ObservableProperty]
-    private string _repeatProgressText = "单遍播放";
+    private string _repeatProgressText = string.Empty;
 
     [ObservableProperty]
     private int _speedIndex = 2;
@@ -204,6 +209,9 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     private DateTime? _scheduleDate;
+
+    [ObservableProperty]
+    private string _scheduleDateText = DateTime.Today.ToString("yyyy-MM-dd");
 
     [ObservableProperty]
     private TimeSpan? _scheduleTime;
@@ -248,14 +256,14 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     public string StorageModeText => _store.IsPortable
         ? $"便携模式 · {_store.SettingsPath}"
         : $"标准模式 · {_store.SettingsPath}";
-    public string NowPlayingTitle => CurrentTrack?.Title ?? "还没有选择音频";
+    public string NowPlayingTitle => CurrentTrack?.Title ?? "未选择音频";
     public string NowPlayingFolder => CurrentTrack is null
-        ? "等待开始"
+        ? "—"
         : Path.GetFileName(Path.GetDirectoryName(CurrentTrack.FilePath)) ?? "当前文件夹";
     public string PlayPauseGlyph => IsPlaying ? "❚❚" : "▶";
-    public string PlaybackStateText => IsPlaying ? "播放中" : IsPaused ? "已暂停" : IsFolderCompleted ? "已完成" : HasRestoredProgress ? "已恢复" : "待机";
+    public string PlaybackStateText => IsPlaying ? "播放中" : IsPaused ? "已暂停" : IsFolderCompleted ? "已完成" : HasRestoredProgress ? "已恢复" : "就绪";
     public string VolumeText => $"{(int)Math.Round(Volume)}%";
-    public bool IsSidebarVisible => !IsPresentationMode;
+    public bool IsSidebarVisible => !IsPresentationMode && !IsSidebarCollapsed;
     public bool HasAudioError => !string.IsNullOrWhiteSpace(AudioError);
     public bool ShowAfterActionArgument => AfterActionIndex is 1 or 2;
     public string AfterActionArgumentHint => AfterActionIndex switch
@@ -379,7 +387,33 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         }
     }
 
-    partial void OnScheduleDateChanged(DateTime? value) => PersistSettings();
+    partial void OnScheduleDateChanged(DateTime? value)
+    {
+        if (value is { } date)
+        {
+            var text = date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            if (!string.Equals(ScheduleDateText, text, StringComparison.Ordinal))
+            {
+                _syncingScheduleDateText = true;
+                ScheduleDateText = text;
+                _syncingScheduleDateText = false;
+            }
+        }
+
+        PersistSettings();
+    }
+
+    partial void OnScheduleDateTextChanged(string value)
+    {
+        if (_syncingScheduleDateText)
+            return;
+
+        if (DateTime.TryParseExact(value.Trim(), ["yyyy-MM-dd", "yyyy/M/d", "yyyy-M-d"],
+                CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
+        {
+            ScheduleDate = date;
+        }
+    }
 
     partial void OnScheduleTimeChanged(TimeSpan? value)
     {
@@ -454,7 +488,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             _player.Pause();
             IsPlaying = false;
             IsPaused = true;
-            Status = "已暂停。";
+            Status = string.Empty;
             PersistPlaybackProgress(force: true);
             return;
         }
@@ -470,12 +504,14 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             _player.Resume();
             IsPlaying = true;
             IsPaused = false;
-            Status = $"继续播放：{CurrentTrack.Title}";
+            Status = string.Empty;
             return;
         }
 
         if (CurrentTrack is not null)
         {
+            if (!IsPlaying && !IsPaused)
+                IsSidebarCollapsed = true;
             CancelPendingWork();
             PlayCurrentFile();
             return;
@@ -564,6 +600,9 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
 
     [RelayCommand]
     private void ToggleMute() => IsMuted = !IsMuted;
+
+    [RelayCommand]
+    private void ToggleSidebar() => IsSidebarCollapsed = !IsSidebarCollapsed;
 
     [RelayCommand]
     private void Rescan()
@@ -925,6 +964,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         if (index < 0)
             return;
 
+        var wasIdle = !IsPlaying && !IsPaused;
         CancelPendingWork();
         _pendingResumeSeconds = 0;
         HasRestoredProgress = false;
@@ -938,6 +978,8 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         _playsDone = 0;
         IsPaused = false;
         IsFolderCompleted = false;
+        if (wasIdle)
+            IsSidebarCollapsed = true;
         ResetProgress();
         PlayCurrentFile();
         CheckReminder();
@@ -973,12 +1015,9 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         }
 
         UpdateRepeatProgressText();
-        Status = RepeatCount > 1
-            ? $"正在播放：{CurrentTrack.Title} · 第 {_playsDone + 1} / {RepeatCount} 遍"
-            : $"正在播放：{CurrentTrack.Title}";
-
-        if (resumeAt > 0.2)
-            Status += $"（从 {FormatTime(TimeSpan.FromSeconds(resumeAt))} 继续）";
+        Status = resumeAt > 0.2
+            ? $"从 {FormatTime(TimeSpan.FromSeconds(resumeAt))} 继续"
+            : string.Empty;
     }
 
     private void OnPlaybackEnded(object? sender, EventArgs e)
@@ -1349,24 +1388,24 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
 
         _reminderShown = true;
         ReminderText = remainingAfterCurrent == 0
-            ? "当前文件夹只剩最后一个音频，请准备收尾。"
-            : $"当前文件夹即将播完，还剩 {remainingAfterCurrent + 1} 个音频（含当前）。";
+            ? "当前文件夹即将结束。"
+            : $"当前文件夹还剩 {remainingAfterCurrent + 1} 个音频。";
 
         if (!string.IsNullOrWhiteSpace(NextFolder))
         {
             ReminderText += PathsEqual(NextFolder, ActiveFolder)
-                ? " 接续文件夹与当前相同，将不会重复接续。"
+                ? " 接续文件夹与当前相同。"
                 : AutoContinue
-                    ? $" 播完后将接续：{Path.GetFileName(NextFolder)}。"
-                    : $" 已设置接续文件夹：{Path.GetFileName(NextFolder)}（未开启自动接续）。";
+                    ? $" 接续：{Path.GetFileName(NextFolder)}"
+                    : $" 已设置接续：{Path.GetFileName(NextFolder)}";
         }
         else
         {
-            ReminderText += " 尚未设置接续文件夹。";
+            ReminderText += " 未设置接续文件夹。";
         }
 
         if (SelectedAfterAction != AfterPlayAction.None && string.IsNullOrWhiteSpace(NextFolder))
-            ReminderText += " 全部结束后将执行已设置的完成任务。";
+            ReminderText += " 结束后执行任务。";
 
         ReminderVisible = true;
     }
@@ -1375,13 +1414,13 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     {
         if (CurrentTrack is null)
         {
-            RepeatProgressText = "单遍播放";
+            RepeatProgressText = string.Empty;
             return;
         }
 
         var current = Math.Min(_playsDone + 1, RepeatCount);
         RepeatProgressText = RepeatCount == 1
-            ? "单遍播放"
+            ? string.Empty
             : $"第 {current} / {RepeatCount} 遍";
     }
 

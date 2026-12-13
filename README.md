@@ -6,7 +6,7 @@
 
 > Listening is not lingering. 听而不留，专注当下。
 
-当前版本：**v0.4.0 MVP**（.NET 10 + Avalonia 11 + LibVLC）
+当前版本：**v0.5.0 MVP**（.NET 10 + Avalonia 11 + LibVLC）
 
 ## 已实现功能
 
@@ -32,7 +32,7 @@
   - 运行命令（`cmd /c`）
   - 关机 / 重启（60 秒倒计时，可在窗口内取消）
 - **课堂播放控制**：播放/暂停、上一首/下一首、停止、拖动进度、音量、静音、0.5×–2.0× 速度、全屏。
-- **平滑深色界面**：柔和渐变、圆角卡片、轻阴影和悬停过渡，适合教室投影展示。
+- **Fluent 2 深色界面**：克制的单一绿色强调色、中性灰阶、紧凑排版；播放开始时自动收起设置侧栏，仅保留播放与列表。
 - **状态持久化**：自动保存文件夹、顺序、播放遍数、音量、定时、完成动作等设置。
 - **异常音频跳过**：无法解码的文件会提示并自动跳到下一篇。
 
@@ -109,7 +109,7 @@ dotnet publish src\LINL\LINL.csproj -c Release -r win-arm64 --self-contained fal
 
 ## 变更记录
 
-见 [CHANGELOG.md](CHANGELOG.md)。开发与代理协作约定见 [AGENTS.md](AGENTS.md)。
+见 [CHANGELOG.md](CHANGELOG.md)。开发与代理协作约定见 [AGENTS.md](AGENTS.md)，界面设计规范见 [docs/DESIGN.md](docs/DESIGN.md)。
 
 ## 典型课堂流程
 
