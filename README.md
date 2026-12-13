@@ -6,11 +6,12 @@
 
 > Listening is not lingering. 听而不留，专注当下。
 
-当前版本：**v0.3.1 MVP**（.NET 10 + Avalonia 11 + LibVLC）
+当前版本：**v0.4.0 MVP**（.NET 10 + Avalonia 11 + LibVLC）
 
 ## 已实现功能
 
 - **目标文件夹**：选择听力文件夹并自动扫描音频；支持包含子文件夹。
+- **Windows x64 / ARM64**：同时提供 x64 与 Windows 11 ARM64 构建，CI 会自动校验可执行文件架构。
 - **首次启动向导（OOBE）**：3 步完成欢迎、配置文件位置和默认听力设置，之后可随时从“设置向导…”重新打开。
 - **标准 / 便携双模式**：标准模式把配置放在用户目录；便携模式把 `settings.json` 放在 `LINL.exe` 同目录，适合 U 盘和免安装环境。
 - **按文件名序号播放**：自然排序，`1, 2, 10` 不会排成 `1, 10, 2`。
@@ -50,7 +51,8 @@
 ## 运行要求
 
 - Windows 10 / 11 x64
-- [.NET 10 SDK](https://dotnet.microsoft.com/)（运行已编译版本需要 .NET 10 Desktop Runtime）
+- Windows 11 ARM64
+- [.NET 10 SDK](https://dotnet.microsoft.com/)（运行已编译版本需要对应架构的 .NET 10 Desktop Runtime）
 - 首次构建需要访问 NuGet；播放依靠 NuGet 中的 LibVLC 3 native 运行库（输出目录较大，属正常现象）
 
 ## 构建与运行
@@ -74,10 +76,14 @@ src\LINL\bin\Debug\net10.0\LINL.exe
 dotnet test LINL.slnx
 ```
 
-发布（依赖框架、Windows x64）：
+发布（依赖框架，按架构选择）：
 
 ```powershell
+# Windows x64
 dotnet publish src\LINL\LINL.csproj -c Release -r win-x64 --self-contained false -o publish
+
+# Windows ARM64
+dotnet publish src\LINL\LINL.csproj -c Release -r win-arm64 --self-contained false -o publish-arm64
 ```
 
 > 不要使用单文件发布：LibVLC 需要同目录下的 native 文件夹。
@@ -86,12 +92,24 @@ dotnet publish src\LINL\LINL.csproj -c Release -r win-x64 --self-contained false
 
 `main` 推送和 Pull Request 会通过 GitHub Actions 自动执行：
 
-- 还原依赖、Release 构建
-- 运行全部单元测试
-- 发布 Windows x64 构建（依赖 .NET 10 Desktop Runtime）
-- 非 PR 推送会上传 `LINL-win-x64-<run>` 构建产物
+- 还原依赖、Release 构建、全部单元测试
+- 矩阵发布 **Windows x64** 与 **Windows ARM64**
+- 校验 `LINL.exe` 的 PE 架构，裁剪非目标架构的 LibVLC 文件
+- 非 PR 推送上传 `LINL-win-x64-<run>`、`LINL-win-arm64-<run>` 两个 zip 产物
 
-构建产物下载：进入仓库的 **Actions** → 选择对应运行 → 页面底部 **Artifacts**。
+构建产物下载：仓库 **Actions** → 对应运行 → 页面底部 **Artifacts**。
+
+手动创建草稿 Release：
+
+1. 打开 **Actions → CI → Run workflow**
+2. 勾选 **Create a draft GitHub release with Windows x64 and ARM64 packages**
+3. 运行完成后到 **Releases** 检查草稿；两个架构的 zip 会自动作为资产上传
+
+草稿标签格式为 `v<version>-ci.<run_number>.<run_attempt>`，不会自动发布正式版本。
+
+## 变更记录
+
+见 [CHANGELOG.md](CHANGELOG.md)。开发与代理协作约定见 [AGENTS.md](AGENTS.md)。
 
 ## 典型课堂流程
 
