@@ -1,6 +1,8 @@
 ﻿using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
+using Avalonia;
+using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -31,7 +33,9 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     private CancellationTokenSource? _finishCts;
     private CancellationTokenSource? _resumeSeekCts;
     private bool _finishing;
-    private bool _scheduleTriggered;
+    private DateTimeOffset? _lastTriggeredOccurrence;
+    private bool _singleFileAutomatedRun;
+    private bool _automatedRunLaunchedByTask;
     private bool _suppressReactions;
     private bool _updatingPosition;
     private bool _disposed;
@@ -40,6 +44,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     private bool _syncingScheduleTimeText;
     private bool _syncingScheduleDateText;
     private bool _suppressPersistence;
+    private DateTime _lastScheduleCheck = DateTime.MinValue;
     private int CurrentIndex = -1;
     private double _pendingResumeSeconds;
     private long _lastProgressPersistAt;
@@ -77,6 +82,20 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             AutoContinue = _settings.AutoContinue;
             AfterActionIndex = Math.Clamp((int)_settings.AfterAction, 0, AfterActionOptions.Length - 1);
             AfterActionArgument = _settings.AfterActionArgument;
+            AfterFileActionIndex = Math.Clamp((int)_settings.AfterFileAction, 0, AfterActionOptions.Length - 1);
+            AfterFileActionArgument = _settings.AfterFileActionArgument;
+            SingleFilePerScheduledRun = _settings.SingleFilePerScheduledRun;
+            ScheduleRecurrenceIndex = Math.Clamp((int)_settings.ScheduleRecurrence, 0, 3);
+            var mask = _settings.ScheduleWeekdaysMask;
+            MondayChecked = (mask & (1 << (int)DayOfWeek.Monday)) != 0;
+            TuesdayChecked = (mask & (1 << (int)DayOfWeek.Tuesday)) != 0;
+            WednesdayChecked = (mask & (1 << (int)DayOfWeek.Wednesday)) != 0;
+            ThursdayChecked = (mask & (1 << (int)DayOfWeek.Thursday)) != 0;
+            FridayChecked = (mask & (1 << (int)DayOfWeek.Friday)) != 0;
+            SaturdayChecked = (mask & (1 << (int)DayOfWeek.Saturday)) != 0;
+            SundayChecked = (mask & (1 << (int)DayOfWeek.Sunday)) != 0;
+            ScheduleMonthDaysText = _settings.ScheduleMonthDays;
+            ScheduleYearlyDatesText = _settings.ScheduleYearlyDates;
 
             var defaultSchedule = DateTime.Now.AddMinutes(5);
             ScheduleDate = defaultSchedule.Date;
@@ -86,8 +105,19 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
                 var local = savedSchedule.ToLocalTime();
                 ScheduleDate = local.Date;
                 ScheduleTime = local.TimeOfDay;
-                if (_settings.ScheduleEnabled && savedSchedule > DateTimeOffset.Now)
-                    ScheduleEnabled = true;
+            }
+
+            if (TimeOnly.TryParseExact(_settings.ScheduleTimeText, ["H:mm", "HH:mm"],
+                    CultureInfo.InvariantCulture, DateTimeStyles.None, out var savedTime))
+            {
+                ScheduleTime = savedTime.ToTimeSpan();
+            }
+
+            if (_settings.ScheduleEnabled
+                && (ScheduleRecurrenceIndex != 0
+                    || (_settings.ScheduledAt ?? DateTimeOffset.MinValue) > DateTimeOffset.Now))
+            {
+                ScheduleEnabled = true;
             }
         }
         finally
@@ -115,6 +145,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         _player.Volume = (int)Math.Round(Volume);
         _player.Rate = (float)CurrentSpeed;
         _timer.Start();
+        _ = RefreshWindowsTaskScheduleStatusAsync();
     }
 
     public ObservableCollection<TrackItem> Tracks { get; }
@@ -220,6 +251,47 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     private string _scheduleTimeText = "18:00";
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsOneTimeSchedule), nameof(IsWeeklySchedule),
+        nameof(IsMonthlySchedule), nameof(IsYearlySchedule))]
+    private int _scheduleRecurrenceIndex;
+
+    [ObservableProperty]
+    private bool _mondayChecked;
+
+    [ObservableProperty]
+    private bool _tuesdayChecked;
+
+    [ObservableProperty]
+    private bool _wednesdayChecked;
+
+    [ObservableProperty]
+    private bool _thursdayChecked;
+
+    [ObservableProperty]
+    private bool _fridayChecked;
+
+    [ObservableProperty]
+    private bool _saturdayChecked;
+
+    [ObservableProperty]
+    private bool _sundayChecked;
+
+    [ObservableProperty]
+    private string _scheduleMonthDaysText = string.Empty;
+
+    [ObservableProperty]
+    private string _scheduleYearlyDatesText = string.Empty;
+
+    [ObservableProperty]
+    private bool _singleFilePerScheduledRun;
+
+    [ObservableProperty]
+    private string _taskSchedulerStatus = "未检查";
+
+    [ObservableProperty]
+    private bool _taskSchedulerBusy;
+
+    [ObservableProperty]
     private string _scheduleStatus = "未设置自动播放时间";
 
     [ObservableProperty]
@@ -231,6 +303,13 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     private string _afterActionArgument = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowAfterFileActionArgument), nameof(AfterFileActionArgumentHint))]
+    private int _afterFileActionIndex;
+
+    [ObservableProperty]
+    private string _afterFileActionArgument = string.Empty;
 
     [ObservableProperty]
     private bool _shutdownPending;
@@ -272,11 +351,23 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         2 => "例如：notepad.exe D:\\通知.txt",
         _ => string.Empty
     };
+    public bool IsOneTimeSchedule => ScheduleRecurrenceIndex == (int)ScheduleRecurrence.OneTime;
+    public bool IsWeeklySchedule => ScheduleRecurrenceIndex == (int)ScheduleRecurrence.Weekly;
+    public bool IsMonthlySchedule => ScheduleRecurrenceIndex == (int)ScheduleRecurrence.Monthly;
+    public bool IsYearlySchedule => ScheduleRecurrenceIndex == (int)ScheduleRecurrence.Yearly;
+    public bool ShowAfterFileActionArgument => AfterFileActionIndex is 1 or 2;
+    public string AfterFileActionArgumentHint => AfterFileActionIndex switch
+    {
+        1 => "可留空使用当前文件夹，或填写要打开的文件夹路径",
+        2 => "例如：notepad.exe D:\\通知.txt",
+        _ => string.Empty
+    };
 
     public int RepeatCount => RepeatCountIndex + 1;
     public double CurrentSpeed => SpeedOptions[Math.Clamp(SpeedIndex, 0, SpeedOptions.Length - 1)];
     public int ReminderFileCount => ReminderOptions[Math.Clamp(ReminderCountIndex, 0, ReminderOptions.Length - 1)];
     public AfterPlayAction SelectedAfterAction => AfterActionOptions[Math.Clamp(AfterActionIndex, 0, AfterActionOptions.Length - 1)];
+    public AfterPlayAction SelectedAfterFileAction => AfterActionOptions[Math.Clamp(AfterFileActionIndex, 0, AfterActionOptions.Length - 1)];
     public SettingsStore SettingsStore => _store;
     public AppSettings CurrentSettings => _settings;
 
@@ -359,11 +450,11 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
 
     partial void OnScheduleEnabledChanged(bool value)
     {
-        _scheduleTriggered = false;
+        _lastTriggeredOccurrence = null;
         if (!_suppressReactions)
         {
             PersistSettings();
-            if (value)
+            if (value && IsOneTimeSchedule)
             {
                 var at = GetScheduledAt();
                 if (at is null || at <= DateTimeOffset.Now)
@@ -387,6 +478,68 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         }
     }
 
+    partial void OnScheduleRecurrenceIndexChanged(int value)
+    {
+        OnPropertyChanged(nameof(IsOneTimeSchedule));
+        OnPropertyChanged(nameof(IsWeeklySchedule));
+        OnPropertyChanged(nameof(IsMonthlySchedule));
+        OnPropertyChanged(nameof(IsYearlySchedule));
+        ScheduleOptionsChanged();
+    }
+
+    partial void OnMondayCheckedChanged(bool value) => ScheduleOptionsChanged();
+
+    partial void OnTuesdayCheckedChanged(bool value) => ScheduleOptionsChanged();
+
+    partial void OnWednesdayCheckedChanged(bool value) => ScheduleOptionsChanged();
+
+    partial void OnThursdayCheckedChanged(bool value) => ScheduleOptionsChanged();
+
+    partial void OnFridayCheckedChanged(bool value) => ScheduleOptionsChanged();
+
+    partial void OnSaturdayCheckedChanged(bool value) => ScheduleOptionsChanged();
+
+    partial void OnSundayCheckedChanged(bool value) => ScheduleOptionsChanged();
+
+    partial void OnScheduleMonthDaysTextChanged(string value) => ScheduleOptionsChanged();
+
+    partial void OnScheduleYearlyDatesTextChanged(string value) => ScheduleOptionsChanged();
+
+    partial void OnSingleFilePerScheduledRunChanged(bool value) => PersistSettings();
+
+    partial void OnAfterFileActionIndexChanged(int value)
+    {
+        OnPropertyChanged(nameof(ShowAfterFileActionArgument));
+        OnPropertyChanged(nameof(AfterFileActionArgumentHint));
+        PersistSettings();
+    }
+
+    partial void OnAfterFileActionArgumentChanged(string value) => PersistSettings();
+
+    private void ScheduleOptionsChanged()
+    {
+        if (_suppressReactions)
+            return;
+
+        _lastTriggeredOccurrence = null;
+        TaskSchedulerStatus = "日程已修改，请重新应用";
+        UpdateScheduleStatus();
+        PersistSettings();
+    }
+
+    private int BuildWeekdayMask()
+    {
+        var mask = 0;
+        if (MondayChecked) mask |= 1 << (int)DayOfWeek.Monday;
+        if (TuesdayChecked) mask |= 1 << (int)DayOfWeek.Tuesday;
+        if (WednesdayChecked) mask |= 1 << (int)DayOfWeek.Wednesday;
+        if (ThursdayChecked) mask |= 1 << (int)DayOfWeek.Thursday;
+        if (FridayChecked) mask |= 1 << (int)DayOfWeek.Friday;
+        if (SaturdayChecked) mask |= 1 << (int)DayOfWeek.Saturday;
+        if (SundayChecked) mask |= 1 << (int)DayOfWeek.Sunday;
+        return mask;
+    }
+
     partial void OnScheduleDateChanged(DateTime? value)
     {
         if (value is { } date)
@@ -400,6 +553,8 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             }
         }
 
+        _lastTriggeredOccurrence = null;
+        UpdateScheduleStatus();
         PersistSettings();
     }
 
@@ -428,6 +583,8 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             }
         }
 
+        _lastTriggeredOccurrence = null;
+        UpdateScheduleStatus();
         PersistSettings();
     }
 
@@ -443,7 +600,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         }
         else
         {
-            Status = "定时时间格式应为 HH:mm，例如 08:30。";
+            Status = "时间格式：HH:mm";
         }
     }
 
@@ -525,6 +682,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
 
     private void StartFromBeginningInternal()
     {
+        CancelAutomatedRun();
         if (string.IsNullOrWhiteSpace(ActiveFolder))
         {
             Status = "请先选择听力文件夹。";
@@ -546,6 +704,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void Stop()
     {
+        CancelAutomatedRun();
         CancelPendingWork();
         _player.Stop();
         IsPlaying = false;
@@ -566,6 +725,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         if (Tracks.Count == 0)
             return;
 
+        CancelAutomatedRun();
         var index = CurrentIndex < 0 ? 0 : CurrentIndex + 1;
         if (index >= Tracks.Count)
         {
@@ -582,6 +742,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         if (Tracks.Count == 0)
             return;
 
+        CancelAutomatedRun();
         var index = CurrentIndex <= 0 ? 0 : CurrentIndex - 1;
         StartTrack(Tracks[index]);
     }
@@ -595,6 +756,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
+        CancelAutomatedRun();
         StartTrack(SelectedTrack);
     }
 
@@ -605,6 +767,53 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     private void ToggleSidebar() => IsSidebarCollapsed = !IsSidebarCollapsed;
 
     [RelayCommand]
+    private async Task RegisterWindowsTaskScheduleAsync()
+    {
+        if (TaskSchedulerBusy)
+            return;
+
+        TaskSchedulerBusy = true;
+        try
+        {
+            PersistSettings();
+            var executable = Environment.ProcessPath ?? string.Empty;
+            var result = await Task.Run(() => WindowsTaskScheduler.Register(_settings, executable));
+            TaskSchedulerStatus = result.Message;
+            Status = result.Message;
+        }
+        finally
+        {
+            TaskSchedulerBusy = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task RemoveWindowsTaskScheduleAsync()
+    {
+        if (TaskSchedulerBusy)
+            return;
+
+        TaskSchedulerBusy = true;
+        try
+        {
+            var result = await Task.Run(WindowsTaskScheduler.Remove);
+            TaskSchedulerStatus = result.Message;
+            Status = result.Message;
+        }
+        finally
+        {
+            TaskSchedulerBusy = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task RefreshWindowsTaskScheduleStatusAsync()
+    {
+        var registered = await Task.Run(WindowsTaskScheduler.IsRegistered);
+        TaskSchedulerStatus = registered ? "已注册" : "未注册";
+    }
+
+    [RelayCommand]
     private void Rescan()
     {
         if (string.IsNullOrWhiteSpace(ActiveFolder))
@@ -613,6 +822,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
+        CancelAutomatedRun();
         CancelPendingWork();
         _player.Stop();
         IsPlaying = false;
@@ -741,6 +951,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         }
 
         var folderChanged = !PathsEqual(ActiveFolder, fullPath);
+        CancelAutomatedRun();
         CancelPendingWork();
         _player.Stop();
         IsPlaying = false;
@@ -760,6 +971,8 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         if (folderChanged)
         {
             _settings.CustomOrder.Clear();
+            _settings.AutomationCursorFolder = string.Empty;
+            _settings.AutomationCursorIndex = 0;
             if (PathsEqual(NextFolder, fullPath))
                 NextFolder = null;
         }
@@ -1035,6 +1248,12 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             IsPlaying = false;
             IsPaused = false;
             Status = $"{message} 跳过：{CurrentTrack?.FileName}";
+            if (_singleFileAutomatedRun)
+            {
+                ExecuteAfterFileAction();
+                CompleteSingleFileAutomatedRun();
+                return;
+            }
             if (CurrentIndex >= 0 && CurrentIndex + 1 < Tracks.Count)
                 StartTrack(Tracks[CurrentIndex + 1]);
             else
@@ -1061,6 +1280,22 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
+        var fileAction = SelectedAfterFileAction;
+        ExecuteAfterFileAction();
+
+        if (_singleFileAutomatedRun)
+        {
+            CompleteSingleFileAutomatedRun();
+            return;
+        }
+
+        if (fileAction is AfterPlayAction.Shutdown or AfterPlayAction.Restart)
+        {
+            IsPlaying = false;
+            IsPaused = false;
+            return;
+        }
+
         if (CurrentIndex >= 0 && CurrentIndex + 1 < Tracks.Count)
         {
             StartTrack(Tracks[CurrentIndex + 1]);
@@ -1068,6 +1303,53 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         }
 
         _ = FinishFolderAsync();
+    }
+
+    private void CompleteSingleFileAutomatedRun()
+    {
+        var launchedByTask = _automatedRunLaunchedByTask;
+        _singleFileAutomatedRun = false;
+        _automatedRunLaunchedByTask = false;
+        IsPlaying = false;
+        IsPaused = false;
+        IsFolderCompleted = true;
+        _playsDone = 0;
+        _pendingResumeSeconds = 0;
+        HasRestoredProgress = false;
+        ResetProgress();
+        UpdateRepeatProgressText();
+        CurrentTrack?.IsCurrent = false;
+
+        if (Tracks.Count > 0)
+        {
+            _settings.AutomationCursorFolder = ActiveFolder ?? string.Empty;
+            _settings.AutomationCursorIndex = (CurrentIndex + 1) % Tracks.Count;
+        }
+
+        Status = "本次日程播放完成";
+        PersistSettings();
+
+        if (launchedByTask)
+            _ = ShutdownAfterDelayAsync();
+    }
+
+    private async Task ShutdownAfterDelayAsync()
+    {
+        await Task.Delay(1200);
+        if (_disposed)
+            return;
+
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime lifetime)
+                lifetime.Shutdown();
+        });
+    }
+
+    private void CancelAutomatedRun()
+    {
+        _singleFileAutomatedRun = false;
+        _automatedRunLaunchedByTask = false;
     }
 
     private void ScheduleReplay()
@@ -1162,26 +1444,30 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         ExecuteAfterAction();
     }
 
-    private void ExecuteAfterAction()
+    private void ExecuteAfterAction() =>
+        ExecuteAction(SelectedAfterAction, AfterActionArgument, afterFile: false);
+
+    private void ExecuteAfterFileAction() =>
+        ExecuteAction(SelectedAfterFileAction, AfterFileActionArgument, afterFile: true);
+
+    private void ExecuteAction(AfterPlayAction action, string argument, bool afterFile)
     {
         if (ShutdownPending)
             return;
 
         try
         {
-            switch (SelectedAfterAction)
+            switch (action)
             {
                 case AfterPlayAction.None:
                     break;
 
                 case AfterPlayAction.OpenFolder:
                 {
-                    var target = string.IsNullOrWhiteSpace(AfterActionArgument)
-                        ? ActiveFolder
-                        : AfterActionArgument.Trim();
+                    var target = string.IsNullOrWhiteSpace(argument) ? ActiveFolder : argument.Trim();
                     if (string.IsNullOrWhiteSpace(target) || !Directory.Exists(target))
                     {
-                        Status = "播放完成，但用于打开的文件夹不存在。";
+                        Status = "用于打开的文件夹不存在";
                         return;
                     }
 
@@ -1189,15 +1475,15 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
                     {
                         UseShellExecute = true
                     });
-                    Status = $"全部播放完成，已打开：{target}";
+                    Status = afterFile ? "文件播放完成，已打开文件夹" : "播放完成，已打开文件夹";
                     break;
                 }
 
                 case AfterPlayAction.RunCommand:
                 {
-                    if (string.IsNullOrWhiteSpace(AfterActionArgument))
+                    if (string.IsNullOrWhiteSpace(argument))
                     {
-                        Status = "全部播放完成，但没有填写要运行的命令。";
+                        Status = "未填写要运行的命令";
                         return;
                     }
 
@@ -1208,9 +1494,9 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
                         WorkingDirectory = ActiveFolder ?? Environment.CurrentDirectory
                     };
                     psi.ArgumentList.Add("/c");
-                    psi.ArgumentList.Add(AfterActionArgument);
+                    psi.ArgumentList.Add(argument);
                     Process.Start(psi);
-                    Status = "全部播放完成，已运行指定命令。";
+                    Status = afterFile ? "文件播放完成，已运行命令" : "播放完成，已运行命令";
                     break;
                 }
 
@@ -1225,7 +1511,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         }
         catch (Exception ex)
         {
-            Status = $"播放完成，但执行任务失败：{ex.Message}";
+            Status = $"执行任务失败：{ex.Message}";
         }
     }
 
@@ -1256,8 +1542,12 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             ClockText = clock;
 
         UpdateProgressFromPlayer();
-        UpdateScheduleStatus();
-        TryTriggerSchedule();
+        if ((now - _lastScheduleCheck).TotalSeconds >= 1)
+        {
+            _lastScheduleCheck = now;
+            UpdateScheduleStatus();
+            TryTriggerSchedule();
+        }
 
         if (IsPlaying || IsPaused)
             PersistPlaybackProgress();
@@ -1295,25 +1585,24 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
 
     private void UpdateScheduleStatus()
     {
-        var at = GetScheduledAt();
-        string text;
-        if (at is null)
+        var now = DateTimeOffset.Now;
+        if (!ScheduleEnabled)
         {
-            text = "未设置自动播放时间";
+            ScheduleStatus = "未启用";
+            return;
         }
-        else if (!ScheduleEnabled)
+
+        var next = GetNextScheduleOccurrence(now);
+        if (next is null)
         {
-            text = at.Value <= DateTimeOffset.Now
-                ? "未启用 · 时间已过"
-                : $"未启用 · {at.Value:MM-dd HH:mm}";
+            ScheduleStatus = "无有效日程";
+            return;
         }
-        else
-        {
-            var delta = at.Value - DateTimeOffset.Now;
-            text = delta <= TimeSpan.Zero
-                ? "正在等待定时启动…"
-                : $"将在 {at.Value:MM-dd HH:mm} 自动播放 · 还有 {FormatCountdown(delta)}";
-        }
+
+        var delta = next.Value - now;
+        var text = $"下次 {next.Value:MM-dd HH:mm}";
+        if (delta <= TimeSpan.FromHours(24))
+            text += $" · {FormatCountdown(delta)}";
 
         if (ScheduleStatus != text)
             ScheduleStatus = text;
@@ -1321,51 +1610,190 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
 
     private void TryTriggerSchedule()
     {
-        if (!ScheduleEnabled || _scheduleTriggered || _disposed)
-            return;
-
-        var at = GetScheduledAt();
-        if (at is null)
+        if (!ScheduleEnabled || _disposed)
             return;
 
         var now = DateTimeOffset.Now;
-        if (now < at)
+        var due = GetNextScheduleOccurrence(now.AddMinutes(-2));
+        if (due is null || now < due || now - due > TimeSpan.FromMinutes(2))
             return;
 
-        if (now - at > TimeSpan.FromMinutes(2))
-        {
-            _scheduleTriggered = true;
-            ScheduleEnabled = false;
-            Status = "定时启动时间已过，已取消本次定时。";
+        if (_lastTriggeredOccurrence == due)
             return;
-        }
 
-        _scheduleTriggered = true;
-        ScheduleEnabled = false;
+        _lastTriggeredOccurrence = due;
 
         if (IsPlaying || IsPaused)
         {
-            Status = "到达定时时间，但当前已经在播放，已忽略定时启动。";
+            Status = "已有播放，跳过本次日程";
             return;
         }
 
         if (string.IsNullOrWhiteSpace(ActiveFolder))
         {
-            Status = "到达定时时间，但尚未选择听力文件夹。";
+            Status = "日程触发：未选择文件夹";
             return;
         }
 
         if (Tracks.Count == 0)
             RefreshTracks(silent: true);
-
         if (Tracks.Count == 0)
         {
-            Status = "到达定时时间，但当前文件夹没有可播放的音频。";
+            Status = "日程触发：没有可播放的音频";
             return;
         }
 
-        Status = "定时启动：开始播放听力。";
-        StartTrack(Tracks[0]);
+        StartScheduledSession(launchedByTask: false);
+        if (IsOneTimeSchedule)
+            ScheduleEnabled = false;
+    }
+
+    public void StartScheduledRunFromTask()
+    {
+        if (!ScheduleEnabled)
+            return;
+
+        if (string.IsNullOrWhiteSpace(ActiveFolder))
+            return;
+
+        if (Tracks.Count == 0)
+            RefreshTracks(silent: true);
+        if (Tracks.Count == 0)
+            return;
+
+        StartScheduledSession(launchedByTask: true);
+        if (IsOneTimeSchedule)
+            ScheduleEnabled = false;
+    }
+
+    private void StartScheduledSession(bool launchedByTask)
+    {
+        _singleFileAutomatedRun = SingleFilePerScheduledRun;
+        _automatedRunLaunchedByTask = launchedByTask;
+        _lastTriggeredOccurrence = GetNextScheduleOccurrence(DateTimeOffset.Now.AddMinutes(-2))
+                                   ?? _lastTriggeredOccurrence;
+        IsSidebarCollapsed = true;
+
+        if (_singleFileAutomatedRun)
+        {
+            var index = GetAutomationCursorIndex();
+            Status = "日程：单文件播放";
+            StartTrack(Tracks[index]);
+        }
+        else
+        {
+            Status = "日程：开始播放";
+            StartTrack(Tracks[0]);
+        }
+    }
+
+    private int GetAutomationCursorIndex()
+    {
+        if (Tracks.Count == 0)
+            return 0;
+
+        if (!PathsEqual(_settings.AutomationCursorFolder, ActiveFolder))
+            return 0;
+
+        return Math.Clamp(_settings.AutomationCursorIndex, 0, Tracks.Count - 1);
+    }
+
+    private DateTimeOffset? GetNextScheduleOccurrence(DateTimeOffset from)
+    {
+        if (ScheduleTime is not { } time)
+            return null;
+
+        var recurrence = (ScheduleRecurrence)Math.Clamp(ScheduleRecurrenceIndex, 0, 3);
+        if (recurrence == ScheduleRecurrence.OneTime)
+        {
+            var at = GetScheduledAt();
+            return at is not null && at > from ? at : null;
+        }
+
+        if (recurrence == ScheduleRecurrence.Weekly)
+        {
+            var mask = BuildWeekdayMask();
+            if (mask == 0)
+                return null;
+
+            for (var offset = 0; offset <= 8; offset++)
+            {
+                var date = from.Date.AddDays(offset);
+                if ((mask & (1 << (int)date.DayOfWeek)) == 0)
+                    continue;
+
+                var candidate = ToLocalDateTimeOffset(date.Date + time);
+                if (candidate > from)
+                    return candidate;
+            }
+
+            return null;
+        }
+
+        if (recurrence == ScheduleRecurrence.Monthly)
+        {
+            var days = ParseMonthDays(ScheduleMonthDaysText);
+            if (days.Count == 0)
+                return null;
+
+            for (var offset = 0; offset <= 370; offset++)
+            {
+                var date = from.Date.AddDays(offset);
+                if (!days.Contains(date.Day))
+                    continue;
+
+                var candidate = ToLocalDateTimeOffset(date.Date + time);
+                if (candidate > from)
+                    return candidate;
+            }
+
+            return null;
+        }
+
+        var yearly = ParseYearlyDates(ScheduleYearlyDatesText);
+        if (yearly.Count == 0)
+            return null;
+
+        for (var offset = 0; offset <= 370; offset++)
+        {
+            var date = from.Date.AddDays(offset);
+            if (!yearly.Contains((date.Month, date.Day)))
+                continue;
+
+            var candidate = ToLocalDateTimeOffset(date.Date + time);
+            if (candidate > from)
+                return candidate;
+        }
+
+        return null;
+    }
+
+    private static DateTimeOffset ToLocalDateTimeOffset(DateTime local)
+    {
+        return new DateTimeOffset(local, TimeZoneInfo.Local.GetUtcOffset(local));
+    }
+
+    private static HashSet<int> ParseMonthDays(string text)
+    {
+        return text.Split([',', '，', ' ', ';'], StringSplitOptions.RemoveEmptyEntries)
+            .Select(value => int.TryParse(value, out var day) ? day : 0)
+            .Where(day => day is >= 1 and <= 31)
+            .ToHashSet();
+    }
+
+    private static HashSet<(int Month, int Day)> ParseYearlyDates(string text)
+    {
+        var result = new HashSet<(int, int)>();
+        foreach (var item in text.Split([',', '，', ';', ' '], StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (DateTime.TryParseExact(item, ["MM-dd", "M-d", "MM/dd", "M/d"],
+                    CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
+            {
+                result.Add((date.Month, date.Day));
+            }
+        }
+
+        return result;
     }
 
     private DateTimeOffset? GetScheduledAt()
@@ -1457,7 +1885,6 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         _resumeSeekCts?.Dispose();
         _resumeSeekCts = null;
         _finishing = false;
-        _scheduleTriggered = false;
     }
 
     private void PersistSettings()
@@ -1478,8 +1905,16 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         _settings.AutoContinue = AutoContinue;
         _settings.ScheduleEnabled = ScheduleEnabled;
         _settings.ScheduledAt = GetScheduledAt();
+        _settings.ScheduleRecurrence = ScheduleRecurrenceIndex;
+        _settings.ScheduleWeekdaysMask = BuildWeekdayMask();
+        _settings.ScheduleMonthDays = ScheduleMonthDaysText;
+        _settings.ScheduleYearlyDates = ScheduleYearlyDatesText;
+        _settings.ScheduleTimeText = ScheduleTimeText;
+        _settings.SingleFilePerScheduledRun = SingleFilePerScheduledRun;
         _settings.AfterAction = SelectedAfterAction;
         _settings.AfterActionArgument = AfterActionArgument;
+        _settings.AfterFileAction = SelectedAfterFileAction;
+        _settings.AfterFileActionArgument = AfterFileActionArgument;
         CapturePlaybackProgress();
         _lastProgressPersistAt = Environment.TickCount64;
         _store.Save(_settings);
@@ -1496,7 +1931,8 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
 
         _lastProgressPersistAt = now;
         CapturePlaybackProgress();
-        _store.Save(_settings);    }
+        _store.Save(_settings);
+    }
 
     private void CapturePlaybackProgress()
     {

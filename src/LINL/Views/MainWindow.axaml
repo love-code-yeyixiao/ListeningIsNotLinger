@@ -90,9 +90,14 @@
                         ToolTip.Tip="定时启动需要保持程序运行" />
               <Grid ColumnDefinitions="*,Auto">
                 <StackPanel Spacing="4" Margin="0,0,8,0">
-                  <TextBlock Text="日期" Classes="label" />
-                  <TextBox Text="{Binding ScheduleDateText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                           Watermark="yyyy-MM-dd" />
+                  <TextBlock Text="重复" Classes="label" />
+                  <ComboBox SelectedIndex="{Binding ScheduleRecurrenceIndex, Mode=TwoWay}"
+                            HorizontalAlignment="Stretch">
+                    <ComboBoxItem>单次</ComboBoxItem>
+                    <ComboBoxItem>每周</ComboBoxItem>
+                    <ComboBoxItem>每月</ComboBoxItem>
+                    <ComboBoxItem>每年</ComboBoxItem>
+                  </ComboBox>
                 </StackPanel>
                 <StackPanel Grid.Column="1" Spacing="4">
                   <TextBlock Text="时间" Classes="label" />
@@ -100,7 +105,48 @@
                            Watermark="HH:mm" Width="88" />
                 </StackPanel>
               </Grid>
+              <StackPanel Spacing="4" IsVisible="{Binding IsOneTimeSchedule}">
+                <TextBlock Text="日期" Classes="label" />
+                <TextBox Text="{Binding ScheduleDateText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                         Watermark="yyyy-MM-dd" />
+              </StackPanel>
+              <StackPanel Spacing="4" IsVisible="{Binding IsWeeklySchedule}">
+                <TextBlock Text="星期" Classes="label" />
+                <WrapPanel>
+                  <CheckBox Content="一" IsChecked="{Binding MondayChecked}" Margin="0,0,8,4" />
+                  <CheckBox Content="二" IsChecked="{Binding TuesdayChecked}" Margin="0,0,8,4" />
+                  <CheckBox Content="三" IsChecked="{Binding WednesdayChecked}" Margin="0,0,8,4" />
+                  <CheckBox Content="四" IsChecked="{Binding ThursdayChecked}" Margin="0,0,8,4" />
+                  <CheckBox Content="五" IsChecked="{Binding FridayChecked}" Margin="0,0,8,4" />
+                  <CheckBox Content="六" IsChecked="{Binding SaturdayChecked}" Margin="0,0,8,4" />
+                  <CheckBox Content="日" IsChecked="{Binding SundayChecked}" Margin="0,0,8,4" />
+                </WrapPanel>
+              </StackPanel>
+              <StackPanel Spacing="4" IsVisible="{Binding IsMonthlySchedule}">
+                <TextBlock Text="每月日期" Classes="label" />
+                <TextBox Text="{Binding ScheduleMonthDaysText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                         Watermark="1,15,28" />
+              </StackPanel>
+              <StackPanel Spacing="4" IsVisible="{Binding IsYearlySchedule}">
+                <TextBlock Text="每年日期" Classes="label" />
+                <TextBox Text="{Binding ScheduleYearlyDatesText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                         Watermark="06-07,12-25" />
+              </StackPanel>
               <TextBlock Text="{Binding ScheduleStatus}" Classes="tiny" TextWrapping="Wrap" />
+              <CheckBox Content="每次日程只播放一个文件" IsChecked="{Binding SingleFilePerScheduledRun}" />
+              <TextBlock Text="下次日程从下一个文件开始。" Classes="tiny" />
+              <Border Classes="divider" />
+              <TextBlock Text="Windows 任务计划" Classes="label" />
+              <TextBlock Text="{Binding TaskSchedulerStatus}" Classes="tiny" TextWrapping="Wrap" />
+              <Grid ColumnDefinitions="*,*">
+                <Button Content="应用任务" Classes="ghost" HorizontalAlignment="Stretch"
+                        AutomationProperties.AutomationId="RegisterTaskButton"
+                        Command="{Binding RegisterWindowsTaskScheduleCommand}" Margin="0,0,4,0" />
+                <Button Grid.Column="1" Content="移除任务" Classes="ghost" HorizontalAlignment="Stretch"
+                        AutomationProperties.AutomationId="RemoveTaskButton"
+                        Command="{Binding RemoveWindowsTaskScheduleCommand}" Margin="4,0,0,0" />
+              </Grid>
+              <Border Classes="divider" />
               <StackPanel Spacing="4">
                 <TextBlock Text="播放完成后" Classes="label" />
                 <ComboBox SelectedIndex="{Binding AfterActionIndex, Mode=TwoWay}" HorizontalAlignment="Stretch">
@@ -116,6 +162,20 @@
                 <TextBlock Text="关机/重启将在播放结束后执行。" Classes="tiny" TextWrapping="Wrap" />
                 <Button Content="取消系统关机/重启" Classes="danger" IsVisible="{Binding ShutdownPending}"
                         Command="{Binding CancelShutdownCommand}" HorizontalAlignment="Stretch" />
+              </StackPanel>
+              <StackPanel Spacing="4">
+                <TextBlock Text="每个文件结束后" Classes="label" />
+                <ComboBox SelectedIndex="{Binding AfterFileActionIndex, Mode=TwoWay}"
+                          HorizontalAlignment="Stretch">
+                  <ComboBoxItem>不执行任务</ComboBoxItem>
+                  <ComboBoxItem>打开文件夹</ComboBoxItem>
+                  <ComboBoxItem>运行命令</ComboBoxItem>
+                  <ComboBoxItem>关机（60 秒后）</ComboBoxItem>
+                  <ComboBoxItem>重启（60 秒后）</ComboBoxItem>
+                </ComboBox>
+                <TextBox Text="{Binding AfterFileActionArgument, Mode=TwoWay}"
+                         IsVisible="{Binding ShowAfterFileActionArgument}"
+                         Watermark="{Binding AfterFileActionArgumentHint}" />
               </StackPanel>
             </StackPanel>
 

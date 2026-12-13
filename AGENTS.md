@@ -61,6 +61,17 @@ dotnet publish src/LINL/LINL.csproj -c Release -r win-arm64 --self-contained fal
 - 修改播放/恢复逻辑时，务必验证退出重启后的恢复行为。
 - 不要把测试音频、真实配置或用户路径提交到仓库。
 
+### 日程与自动化
+
+- 日程支持单次、每周、每月、每年；每周/每月/每年可配置多个日期。
+- 应用内定时依赖进程常驻；Windows 任务计划通过 `LINL.exe --scheduled-run` 在程序关闭时启动。
+- 任务计划由 `Services/WindowsTaskScheduler.cs` 生成 XML，并使用 `schtasks.exe` 注册/删除；任务名固定为 `ListeningIsNotLinger Scheduled Playback`。
+- 任务注册需要当前用户交互式登录，可能受系统任务计划权限限制；失败时必须保留错误提示，不要静默。
+- 单文件日程模式：每次触发只播一个文件，播完停止；游标保存在 `AutomationCursorFolder / AutomationCursorIndex`，下一次触发播放下一个。
+- 单文件任务模式启动的进程播完后会自动退出；应用内定时触发则保持主窗口打开。
+- 每个文件结束动作与全部结束后动作是两套独立配置，修改时注意不要混淆。
+- `Program.cs` 使用单实例互斥；新增启动入口时不要绕过。
+
 ### 排序
 
 - 自然排序在 `Services/NaturalStringComparer.cs`。
@@ -70,6 +81,7 @@ dotnet publish src/LINL/LINL.csproj -c Release -r win-arm64 --self-contained fal
 ### 高风险动作
 
 - “关机/重启”会调用系统 `shutdown.exe`。测试时不要实际触发；只验证界面与命令构造逻辑。
+- 每个文件结束动作也可配置关机/重启；测试时不要选择这些选项。
 - 不要在自动测试中真正启动 Explorer、cmd 命令或系统关机。
 
 ## 代码约定
@@ -113,7 +125,8 @@ dotnet publish src/LINL/LINL.csproj -c Release -r win-arm64 --self-contained fal
 
 ## 当前已知边界
 
-- 定时启动依赖程序常驻，未注册 Windows 任务计划。
+- 应用内定时依赖程序常驻；Windows 任务计划需要当前用户交互式登录，且注册可能受系统权限限制。
+- 每个日程模式只使用一个每日时间点；支持多星期/多日期，暂不支持同一天多个时间。
 - 播完提示按文件数量而非总时长。
 - 接续文件夹为一次性单跳。
 - 指定列表目前是文件夹内自定义顺序。

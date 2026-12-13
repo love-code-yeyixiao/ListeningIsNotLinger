@@ -8,6 +8,14 @@ public enum PlayOrderMode
     Custom = 1
 }
 
+public enum ScheduleRecurrence
+{
+    OneTime = 0,
+    Weekly = 1,
+    Monthly = 2,
+    Yearly = 3
+}
+
 public enum AfterPlayAction
 {
     None = 0,
@@ -33,8 +41,18 @@ public sealed class AppSettings
     public bool AutoContinue { get; set; } = true;
     public bool ScheduleEnabled { get; set; }
     public DateTimeOffset? ScheduledAt { get; set; }
+    public int ScheduleRecurrence { get; set; }
+    public int ScheduleWeekdaysMask { get; set; }
+    public string ScheduleMonthDays { get; set; } = string.Empty;
+    public string ScheduleYearlyDates { get; set; } = string.Empty;
+    public string ScheduleTimeText { get; set; } = "08:00";
+    public bool SingleFilePerScheduledRun { get; set; }
+    public string AutomationCursorFolder { get; set; } = string.Empty;
+    public int AutomationCursorIndex { get; set; }
     public AfterPlayAction AfterAction { get; set; }
     public string AfterActionArgument { get; set; } = string.Empty;
+    public AfterPlayAction AfterFileAction { get; set; }
+    public string AfterFileActionArgument { get; set; } = string.Empty;
     public string? PlaybackTrackPath { get; set; }
     public double PlaybackPositionSeconds { get; set; }
     public double PlaybackDurationSeconds { get; set; }

@@ -1,0 +1,323 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Xml.Linq;
+using LINL.Models;
+
+namespace LINL.Services;
+
+public static class WindowsTaskScheduler
+{
+    public const string TaskName = "ListeningIsNotLinger Scheduled Playback";
+    private static readonly XNamespace Ns = "http://schemas.microsoft.com/windows/2004/02/mit/task";
+
+    public static (bool Success, string Message) Register(AppSettings settings, string executablePath)
+    {
+        try
+        {
+            if (!settings.ScheduleEnabled)
+                return (false, "请先启用定时启动。");
+            if (!TryGetTime(settings.ScheduleTimeText, out var time))
+                return (false, "时间格式应为 HH:mm。");
+            if (string.IsNullOrWhiteSpace(executablePath) || !File.Exists(executablePath))
+                return (false, "找不到 LINL.exe。请从发布目录运行程序后再注册任务。");
+            if (!string.Equals(Path.GetFileName(executablePath), "LINL.exe", StringComparison.OrdinalIgnoreCase))
+                return (false, "请使用 LINL.exe 运行程序后再注册任务。");
+
+            var triggers = BuildTriggers(settings, time, out var error);
+            if (triggers is null)
+                return (false, error ?? "日程设置无效。");            var user = string.IsNullOrWhiteSpace(Environment.UserDomainName)
+                ? Environment.UserName
+                : $"{Environment.UserDomainName}\\{Environment.UserName}";
+
+            var document = new XDocument(
+                new XDeclaration("1.0", "UTF-8", null),
+                new XElement(Ns + "Task", new XAttribute("version", "1.4"),
+                    new XElement(Ns + "RegistrationInfo",
+                        new XElement(Ns + "Author", "ListeningIsNotLinger"),
+                        new XElement(Ns + "Description", "LINL scheduled listening playback")),
+                    new XElement(Ns + "Triggers", triggers),
+                    new XElement(Ns + "Principals",
+                        new XElement(Ns + "Principal", new XAttribute("id", "Author"),
+                            new XElement(Ns + "UserId", user),
+                            new XElement(Ns + "LogonType", "InteractiveToken"),
+                            new XElement(Ns + "RunLevel", "LeastPrivilege"))),
+                    new XElement(Ns + "Settings",
+                        new XElement(Ns + "MultipleInstancesPolicy", "IgnoreNew"),
+                        new XElement(Ns + "DisallowStartIfOnBatteries", "false"),
+                        new XElement(Ns + "StopIfGoingOnBatteries", "false"),
+                        new XElement(Ns + "AllowHardTerminate", "true"),
+                        new XElement(Ns + "StartWhenAvailable", "true"),
+                        new XElement(Ns + "RunOnlyIfNetworkAvailable", "false"),
+                        new XElement(Ns + "IdleSettings",
+                            new XElement(Ns + "StopOnIdleEnd", "false"),
+                            new XElement(Ns + "RestartOnIdle", "false")),
+                        new XElement(Ns + "AllowStartOnDemand", "true"),
+                        new XElement(Ns + "Enabled", "true"),
+                        new XElement(Ns + "Hidden", "false"),
+                        new XElement(Ns + "RunOnlyIfIdle", "false"),
+                        new XElement(Ns + "WakeToRun", "true"),
+                        new XElement(Ns + "ExecutionTimeLimit", "PT12H"),
+                        new XElement(Ns + "Priority", "7")),
+                    new XElement(Ns + "Actions", new XAttribute("Context", "Author"),
+                        new XElement(Ns + "Exec",
+                            new XElement(Ns + "Command", executablePath),
+                            new XElement(Ns + "Arguments", "--scheduled-run"),
+                            new XElement(Ns + "WorkingDirectory", AppContext.BaseDirectory)))));
+
+            var xmlPath = Path.Combine(Path.GetTempPath(), $"linl-task-{Guid.NewGuid():N}.xml");
+            try
+            {
+                document.Save(xmlPath);
+                var result = RunSchtasks(
+                    ["/Create", "/TN", TaskName, "/XML", xmlPath, "/F"],
+                    "注册任务");
+                return result;
+            }
+            finally
+            {
+                try { File.Delete(xmlPath); } catch { }
+            }
+        }
+        catch (Exception ex)
+        {
+            return (false, $"注册任务失败：{ex.Message}");
+        }
+    }
+
+    public static (bool Success, string Message) Remove()
+    {
+        return RunSchtasks(["/Delete", "/TN", TaskName, "/F"], "移除任务");
+    }
+
+    public static bool IsRegistered()
+    {
+        try
+        {
+            var result = RunSchtasks(["/Query", "/TN", TaskName], "查询任务", throwOnFailure: false);
+            return result.Success;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static List<XElement>? BuildTriggers(AppSettings settings, TimeSpan time, out string? error)
+    {
+        error = null;
+        var recurrence = (ScheduleRecurrence)settings.ScheduleRecurrence;
+        var startDate = DateTime.Today;
+        if (recurrence != ScheduleRecurrence.OneTime && DateTime.Now.TimeOfDay >= time)
+            startDate = startDate.AddDays(1);
+        var startBoundary = startDate.Date.Add(time).ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture);
+
+        if (recurrence == ScheduleRecurrence.OneTime)
+        {
+            if (settings.ScheduledAt is not { } at)
+            {
+                error = "请设置单次日程的日期。";
+                return null;
+            }
+
+            var local = at.ToLocalTime();
+            if (local <= DateTimeOffset.Now)
+            {
+                error = "单次日程时间已过。";
+                return null;
+            }
+
+            startBoundary = local.DateTime.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture);
+            return
+            [
+                new XElement(Ns + "TimeTrigger",
+                    new XElement(Ns + "StartBoundary", startBoundary),
+                    new XElement(Ns + "Enabled", "true"))
+            ];
+        }
+
+        if (recurrence == ScheduleRecurrence.Weekly)
+        {
+            var days = GetSelectedWeekdays(settings.ScheduleWeekdaysMask);
+            if (days.Count == 0)
+            {
+                error = "请至少选择一个星期。";
+                return null;
+            }
+
+            return
+            [
+                new XElement(Ns + "CalendarTrigger",
+                    new XElement(Ns + "StartBoundary", startBoundary),
+                    new XElement(Ns + "Enabled", "true"),
+                    new XElement(Ns + "ScheduleByWeek",
+                        new XElement(Ns + "WeeksInterval", "1"),
+                        new XElement(Ns + "DaysOfWeek", days.Select(day => new XElement(Ns + day)))))
+            ];
+        }
+
+        if (recurrence == ScheduleRecurrence.Monthly)
+        {
+            var days = ParseDays(settings.ScheduleMonthDays);
+            if (days.Count == 0)
+            {
+                error = "请填写每月日期，例如 1,15,28。";
+                return null;
+            }
+
+            return
+            [
+                new XElement(Ns + "CalendarTrigger",
+                    new XElement(Ns + "StartBoundary", startBoundary),
+                    new XElement(Ns + "Enabled", "true"),
+                    new XElement(Ns + "ScheduleByMonth",
+                        new XElement(Ns + "DaysOfMonth", days.Select(day => new XElement(Ns + "Day", day))),
+                        new XElement(Ns + "Months", AllMonths())))
+            ];
+        }
+
+        if (recurrence == ScheduleRecurrence.Yearly)
+        {
+            var dates = ParseYearlyDates(settings.ScheduleYearlyDates);
+            if (dates.Count == 0)
+            {
+                error = "请填写每年日期，例如 06-07。";
+                return null;
+            }
+
+            return dates.Select(date => new XElement(Ns + "CalendarTrigger",
+                    new XElement(Ns + "StartBoundary", startBoundary),
+                    new XElement(Ns + "Enabled", "true"),
+                    new XElement(Ns + "ScheduleByMonth",
+                        new XElement(Ns + "DaysOfMonth", new XElement(Ns + "Day", date.Day)),
+                        new XElement(Ns + "Months", MonthName(date.Month)))))
+                .ToList();
+        }
+
+        error = "未知的日程类型。";
+        return null;
+    }
+
+    private static (bool Success, string Message) RunSchtasks(
+        string[] arguments,
+        string operation,
+        bool throwOnFailure = true)
+    {
+        try
+        {
+            var psi = new ProcessStartInfo("schtasks.exe")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            foreach (var argument in arguments)
+                psi.ArgumentList.Add(argument);
+
+            using var process = Process.Start(psi);
+            if (process is null)
+                return (false, $"{operation}失败：无法启动 schtasks。");
+
+            var output = process.StandardOutput.ReadToEnd();
+            var error = process.StandardError.ReadToEnd();
+            process.WaitForExit(15000);
+
+            if (process.ExitCode == 0)
+                return (true, $"{operation}成功。");
+
+            var message = string.IsNullOrWhiteSpace(error) ? output.Trim() : error.Trim();
+            if (string.IsNullOrWhiteSpace(message))
+                message = $"退出代码 {process.ExitCode}";
+            return (false, $"{operation}失败：{message}");
+        }
+        catch (Exception ex)
+        {
+            if (throwOnFailure)
+                return (false, $"{operation}失败：{ex.Message}");
+            return (false, ex.Message);
+        }
+    }
+
+    private static bool TryGetTime(string text, out TimeSpan time)
+    {
+        if (TimeOnly.TryParseExact(text.Trim(), ["H:mm", "HH:mm"],
+                CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
+        {
+            time = parsed.ToTimeSpan();
+            return true;
+        }
+
+        time = default;
+        return false;
+    }
+
+    private static List<string> GetSelectedWeekdays(int mask)
+    {
+        var result = new List<string>();
+        foreach (var day in Enum.GetValues<DayOfWeek>())
+        {
+            if ((mask & (1 << (int)day)) == 0)
+                continue;
+            result.Add(day switch
+            {
+                DayOfWeek.Monday => "Monday",
+                DayOfWeek.Tuesday => "Tuesday",
+                DayOfWeek.Wednesday => "Wednesday",
+                DayOfWeek.Thursday => "Thursday",
+                DayOfWeek.Friday => "Friday",
+                DayOfWeek.Saturday => "Saturday",
+                _ => "Sunday"
+            });
+        }
+
+        return result;
+    }
+
+    private static List<int> ParseDays(string text)
+    {
+        return text.Split([',', '，', ' ', ';'], StringSplitOptions.RemoveEmptyEntries)
+            .Select(value => int.TryParse(value, out var day) ? day : 0)
+            .Where(day => day is >= 1 and <= 31)
+            .Distinct()
+            .OrderBy(day => day)
+            .ToList();
+    }
+
+    private static List<(int Month, int Day)> ParseYearlyDates(string text)
+    {
+        var result = new List<(int Month, int Day)>();
+        foreach (var item in text.Split([',', '，', ';', ' '], StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (DateTime.TryParseExact(item, ["MM-dd", "M-d", "MM/dd", "M/d"],
+                    CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
+            {
+                result.Add((date.Month, date.Day));
+            }
+        }
+
+        return result.Distinct().ToList();
+    }
+
+    private static IEnumerable<XElement> AllMonths() =>
+        Enumerable.Range(1, 12).Select(MonthName);
+
+    private static XElement MonthName(int month)
+    {
+        var name = month switch
+        {
+            1 => "January",
+            2 => "February",
+            3 => "March",
+            4 => "April",
+            5 => "May",
+            6 => "June",
+            7 => "July",
+            8 => "August",
+            9 => "September",
+            10 => "October",
+            11 => "November",
+            _ => "December"
+        };
+        return new XElement(Ns + name);
+    }
+}

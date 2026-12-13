@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Threading;
 using LINL.Models;
 using LINL.Services;
 using LINL.ViewModels;
@@ -11,6 +12,10 @@ namespace LINL;
 
 public partial class App : Application
 {
+    private static bool IsScheduledRun =>
+        Environment.GetCommandLineArgs()
+            .Any(argument => string.Equals(argument, "--scheduled-run", StringComparison.OrdinalIgnoreCase));
+
     public override void Initialize() => AvaloniaXamlLoader.Load(this);
 
     public override void OnFrameworkInitializationCompleted()
@@ -36,7 +41,17 @@ public partial class App : Application
                 }
                 else
                 {
-                    desktop.MainWindow = new MainWindow(new MainWindowViewModel(store, settings));
+                    var viewModel = new MainWindowViewModel(store, settings);
+                    var mainWindow = new MainWindow(viewModel);
+                    desktop.MainWindow = mainWindow;
+
+                    if (IsScheduledRun)
+                    {
+                        mainWindow.Opened += (_, _) =>
+                            Dispatcher.UIThread.Post(
+                                viewModel.StartScheduledRunFromTask,
+                                DispatcherPriority.Background);
+                    }
                 }
             }
             catch (Exception ex)
