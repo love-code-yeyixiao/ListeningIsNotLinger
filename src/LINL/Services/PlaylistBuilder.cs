@@ -82,11 +82,10 @@ public static partial class PlaylistBuilder
             if (x is null) return -1;
             if (y is null) return 1;
 
-            var comparison = comparer.Compare(Path.GetFileName(x), Path.GetFileName(y));
-            if (comparison != 0)
-                return comparison;
-
-            comparison = comparer.Compare(x, y);
+            // Compare the full path so files in the same subfolder stay
+            // together (textbook A before textbook B) and only then order
+            // the file names inside that folder naturally.
+            var comparison = comparer.Compare(x, y);
             return comparison != 0 ? comparison : StringComparer.OrdinalIgnoreCase.Compare(x, y);
         }
     }

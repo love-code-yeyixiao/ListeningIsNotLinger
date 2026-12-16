@@ -351,6 +351,9 @@
                         <TextBlock Text="{Binding Title}" FontSize="13" TextTrimming="CharacterEllipsis" MaxLines="1" />
                         <TextBlock Text="{Binding FileName}" Classes="tiny" TextTrimming="CharacterEllipsis" MaxLines="1" />
                       </StackPanel>
+                      <TextBlock Grid.Column="3" Text="{Binding FolderLabel}" Classes="tiny"
+                                 VerticalAlignment="Center" MaxWidth="150"
+                                 TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding FolderLabel}" />
                     </Grid>
                   </Border>
                 </DataTemplate>

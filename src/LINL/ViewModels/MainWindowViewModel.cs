@@ -1090,7 +1090,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
                 files = PlaylistBuilder.ApplyCustomOrder(files, _settings.CustomOrder, RecognizeVariantOrdinals);
 
             for (var i = 0; i < files.Count; i++)
-                Tracks.Add(new TrackItem(files[i], i + 1));
+                Tracks.Add(new TrackItem(files[i], i + 1, GetFolderLabel(ActiveFolder, files[i])));
 
             _settings.CustomOrder = _settings.CustomOrder
                 .Where(path => files.Contains(path, StringComparer.OrdinalIgnoreCase))
@@ -1123,7 +1123,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             ? PlaylistBuilder.ApplyCustomOrder(
                 Tracks.Select(item => item.FilePath), _settings.CustomOrder, RecognizeVariantOrdinals)
             : Tracks.Select(item => item.FilePath)
-                .OrderBy(path => Path.GetFileName(path), new NaturalStringComparer(RecognizeVariantOrdinals))
+                .OrderBy(path => path, new NaturalStringComparer(RecognizeVariantOrdinals))
                 .ThenBy(path => path, StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
@@ -2087,6 +2087,25 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         value.TotalHours >= 1
             ? $"{(int)value.TotalHours}:{value.Minutes:00}:{value.Seconds:00}"
             : $"{value.Minutes:00}:{value.Seconds:00}";
+
+    private static string GetFolderLabel(string? root, string filePath)
+    {
+        if (string.IsNullOrWhiteSpace(root))
+            return string.Empty;
+
+        try
+        {
+            var relative = Path.GetRelativePath(root, filePath);
+            var directory = Path.GetDirectoryName(relative);
+            return string.IsNullOrWhiteSpace(directory) || directory == "."
+                ? string.Empty
+                : directory.Replace('\\', '/');
+        }
+        catch
+        {
+            return string.Empty;
+        }
+    }
 
     private static string FormatCountdown(TimeSpan value)
     {

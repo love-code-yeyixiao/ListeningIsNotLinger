@@ -14,64 +14,17 @@ public static class WindowsTaskScheduler
     {
         try
         {
-            if (!settings.ScheduleEnabled)
-                return (false, "请先启用定时启动。");
-            if (!TryGetTime(settings.ScheduleTimeText, out var time))
-                return (false, "时间格式应为 HH:mm。");
-            if (string.IsNullOrWhiteSpace(executablePath) || !File.Exists(executablePath))
-                return (false, "找不到 LINL.exe。请从发布目录运行程序后再注册任务。");
-            if (!string.Equals(Path.GetFileName(executablePath), "LINL.exe", StringComparison.OrdinalIgnoreCase))
-                return (false, "请使用 LINL.exe 运行程序后再注册任务。");
-
-            var triggers = BuildTriggers(settings, time, out var error);
-            if (triggers is null)
-                return (false, error ?? "日程设置无效。");            var user = string.IsNullOrWhiteSpace(Environment.UserDomainName)
-                ? Environment.UserName
-                : $"{Environment.UserDomainName}\\{Environment.UserName}";
-
-            var document = new XDocument(
-                new XDeclaration("1.0", "UTF-8", null),
-                new XElement(Ns + "Task", new XAttribute("version", "1.4"),
-                    new XElement(Ns + "RegistrationInfo",
-                        new XElement(Ns + "Author", "ListeningIsNotLinger"),
-                        new XElement(Ns + "Description", "LINL scheduled listening playback")),
-                    new XElement(Ns + "Triggers", triggers),
-                    new XElement(Ns + "Principals",
-                        new XElement(Ns + "Principal", new XAttribute("id", "Author"),
-                            new XElement(Ns + "UserId", user),
-                            new XElement(Ns + "LogonType", "InteractiveToken"),
-                            new XElement(Ns + "RunLevel", "LeastPrivilege"))),
-                    new XElement(Ns + "Settings",
-                        new XElement(Ns + "MultipleInstancesPolicy", "IgnoreNew"),
-                        new XElement(Ns + "DisallowStartIfOnBatteries", "false"),
-                        new XElement(Ns + "StopIfGoingOnBatteries", "false"),
-                        new XElement(Ns + "AllowHardTerminate", "true"),
-                        new XElement(Ns + "StartWhenAvailable", "true"),
-                        new XElement(Ns + "RunOnlyIfNetworkAvailable", "false"),
-                        new XElement(Ns + "IdleSettings",
-                            new XElement(Ns + "StopOnIdleEnd", "false"),
-                            new XElement(Ns + "RestartOnIdle", "false")),
-                        new XElement(Ns + "AllowStartOnDemand", "true"),
-                        new XElement(Ns + "Enabled", "true"),
-                        new XElement(Ns + "Hidden", "false"),
-                        new XElement(Ns + "RunOnlyIfIdle", "false"),
-                        new XElement(Ns + "WakeToRun", "true"),
-                        new XElement(Ns + "ExecutionTimeLimit", "PT12H"),
-                        new XElement(Ns + "Priority", "7")),
-                    new XElement(Ns + "Actions", new XAttribute("Context", "Author"),
-                        new XElement(Ns + "Exec",
-                            new XElement(Ns + "Command", executablePath),
-                            new XElement(Ns + "Arguments", "--scheduled-run"),
-                            new XElement(Ns + "WorkingDirectory", AppContext.BaseDirectory)))));
+            var document = BuildTaskDocument(settings, executablePath, out var error);
+            if (document is null)
+                return (false, error ?? "日程设置无效。");
 
             var xmlPath = Path.Combine(Path.GetTempPath(), $"linl-task-{Guid.NewGuid():N}.xml");
             try
             {
                 document.Save(xmlPath);
-                var result = RunSchtasks(
+                return RunSchtasks(
                     ["/Create", "/TN", TaskName, "/XML", xmlPath, "/F"],
                     "注册任务");
-                return result;
             }
             finally
             {
@@ -82,6 +35,83 @@ public static class WindowsTaskScheduler
         {
             return (false, $"注册任务失败：{ex.Message}");
         }
+    }
+
+    public static string BuildTaskXml(AppSettings settings, string executablePath, out string? error)
+    {
+        return BuildTaskDocument(settings, executablePath, out error)?.ToString() ?? string.Empty;
+    }
+
+    private static XDocument? BuildTaskDocument(AppSettings settings, string executablePath, out string? error)
+    {
+        error = null;
+
+        if (!settings.ScheduleEnabled)
+        {
+            error = "请先启用定时启动。";
+            return null;
+        }
+
+        if (!TryGetTime(settings.ScheduleTimeText, out var time))
+        {
+            error = "时间格式应为 HH:mm。";
+            return null;
+        }
+
+        if (string.IsNullOrWhiteSpace(executablePath) || !File.Exists(executablePath))
+        {
+            error = "找不到 LINL.exe。请从发布目录运行程序后再注册任务。";
+            return null;
+        }
+
+        if (!string.Equals(Path.GetFileName(executablePath), "LINL.exe", StringComparison.OrdinalIgnoreCase))
+        {
+            error = "请使用 LINL.exe 运行程序后再注册任务。";
+            return null;
+        }
+
+        var triggers = BuildTriggers(settings, time, out error);
+        if (triggers is null)
+            return null;
+
+        var user = string.IsNullOrWhiteSpace(Environment.UserDomainName)
+            ? Environment.UserName
+            : $"{Environment.UserDomainName}\\{Environment.UserName}";
+
+        return new XDocument(
+            new XDeclaration("1.0", "UTF-8", null),
+            new XElement(Ns + "Task", new XAttribute("version", "1.3"),
+                new XElement(Ns + "RegistrationInfo",
+                    new XElement(Ns + "Author", "ListeningIsNotLinger"),
+                    new XElement(Ns + "Description", "LINL scheduled listening playback")),
+                new XElement(Ns + "Triggers", triggers),
+                new XElement(Ns + "Principals",
+                    new XElement(Ns + "Principal", new XAttribute("id", "Author"),
+                        new XElement(Ns + "UserId", user),
+                        new XElement(Ns + "LogonType", "InteractiveToken"),
+                        new XElement(Ns + "RunLevel", "LeastPrivilege"))),
+                new XElement(Ns + "Settings",
+                    new XElement(Ns + "MultipleInstancesPolicy", "IgnoreNew"),
+                    new XElement(Ns + "DisallowStartIfOnBatteries", "false"),
+                    new XElement(Ns + "StopIfGoingOnBatteries", "false"),
+                    new XElement(Ns + "AllowHardTerminate", "true"),
+                    new XElement(Ns + "StartWhenAvailable", "true"),
+                    new XElement(Ns + "RunOnlyIfNetworkAvailable", "false"),
+                    new XElement(Ns + "IdleSettings",
+                        new XElement(Ns + "StopOnIdleEnd", "false"),
+                        new XElement(Ns + "RestartOnIdle", "false")),
+                    new XElement(Ns + "AllowStartOnDemand", "true"),
+                    new XElement(Ns + "Enabled", "true"),
+                    new XElement(Ns + "Hidden", "false"),
+                    new XElement(Ns + "RunOnlyIfIdle", "false"),
+                    new XElement(Ns + "WakeToRun", "true"),
+                    new XElement(Ns + "ExecutionTimeLimit", "PT12H"),
+                    new XElement(Ns + "Priority", "7")),
+                new XElement(Ns + "Actions", new XAttribute("Context", "Author"),
+                    new XElement(Ns + "Exec",
+                        new XElement(Ns + "Command", executablePath),
+                        new XElement(Ns + "Arguments", "--scheduled-run"),
+                        new XElement(Ns + "WorkingDirectory", AppContext.BaseDirectory)))));
     }
 
     public static (bool Success, string Message) Remove()
@@ -130,8 +160,8 @@ public static class WindowsTaskScheduler
             return
             [
                 new XElement(Ns + "TimeTrigger",
-                    new XElement(Ns + "StartBoundary", startBoundary),
-                    new XElement(Ns + "Enabled", "true"))
+                    new XElement(Ns + "Enabled", "true"),
+                    new XElement(Ns + "StartBoundary", startBoundary))
             ];
         }
 
@@ -147,8 +177,8 @@ public static class WindowsTaskScheduler
             return
             [
                 new XElement(Ns + "CalendarTrigger",
-                    new XElement(Ns + "StartBoundary", startBoundary),
                     new XElement(Ns + "Enabled", "true"),
+                    new XElement(Ns + "StartBoundary", startBoundary),
                     new XElement(Ns + "ScheduleByWeek",
                         new XElement(Ns + "WeeksInterval", "1"),
                         new XElement(Ns + "DaysOfWeek", days.Select(day => new XElement(Ns + day)))))
@@ -167,8 +197,8 @@ public static class WindowsTaskScheduler
             return
             [
                 new XElement(Ns + "CalendarTrigger",
-                    new XElement(Ns + "StartBoundary", startBoundary),
                     new XElement(Ns + "Enabled", "true"),
+                    new XElement(Ns + "StartBoundary", startBoundary),
                     new XElement(Ns + "ScheduleByMonth",
                         new XElement(Ns + "DaysOfMonth", days.Select(day => new XElement(Ns + "Day", day))),
                         new XElement(Ns + "Months", AllMonths())))
@@ -185,8 +215,8 @@ public static class WindowsTaskScheduler
             }
 
             return dates.Select(date => new XElement(Ns + "CalendarTrigger",
-                    new XElement(Ns + "StartBoundary", startBoundary),
                     new XElement(Ns + "Enabled", "true"),
+                    new XElement(Ns + "StartBoundary", startBoundary),
                     new XElement(Ns + "ScheduleByMonth",
                         new XElement(Ns + "DaysOfMonth", new XElement(Ns + "Day", date.Day)),
                         new XElement(Ns + "Months", MonthName(date.Month)))))

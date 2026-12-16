@@ -62,17 +62,19 @@ public sealed class AppSettings
 
 public sealed partial class TrackItem : ObservableObject
 {
-    public TrackItem(string filePath, int number)
+    public TrackItem(string filePath, int number, string folderLabel = "")
     {
         FilePath = filePath;
         FileName = System.IO.Path.GetFileName(filePath);
         Title = System.IO.Path.GetFileNameWithoutExtension(filePath);
+        FolderLabel = folderLabel;
         _number = number;
     }
 
     public string FilePath { get; }
     public string FileName { get; }
     public string Title { get; }
+    public string FolderLabel { get; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(NumberText))]

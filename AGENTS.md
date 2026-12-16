@@ -66,6 +66,8 @@ dotnet publish src/LINL/LINL.csproj -c Release -r win-arm64 --self-contained fal
 - 日程支持单次、每周、每月、每年；每周/每月/每年可配置多个日期。
 - 应用内定时依赖进程常驻；Windows 任务计划通过 `LINL.exe --scheduled-run` 在程序关闭时启动。
 - 任务计划由 `Services/WindowsTaskScheduler.cs` 生成 XML，并使用 `schtasks.exe` 注册/删除；任务名固定为 `ListeningIsNotLinger Scheduled Playback`。
+- 任务 XML 必须符合官方 XSD：触发器中 `Enabled` 必须位于 `StartBoundary` 之前，`Task version="1.3"`。`TaskSchedulerXmlTests` 会拦截顺序回归。
+- 递归扫描必须按完整路径自然排序，保证同一子文件夹（同一课本）的文件连续；不要改回按文件名优先排序。
 - 任务注册需要当前用户交互式登录，可能受系统任务计划权限限制；失败时必须保留错误提示，不要静默。
 - 单文件日程模式：每次触发只播一个文件，播完停止；游标保存在 `AutomationCursorFolder / AutomationCursorIndex`，下一次触发播放下一个。
 - 单文件任务模式启动的进程播完后会自动退出；应用内定时触发则保持主窗口打开。
