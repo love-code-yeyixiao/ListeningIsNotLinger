@@ -68,11 +68,11 @@ dotnet publish src/LINL/LINL.csproj -c Release -r win-arm64 --self-contained fal
 - 任务计划由 `Services/WindowsTaskScheduler.cs` 生成 XML，并使用 `schtasks.exe` 注册/删除；任务名固定为 `ListeningIsNotLinger Scheduled Playback`。
 - 任务 XML 必须符合官方 XSD：触发器中 `Enabled` 必须位于 `StartBoundary` 之前，`Task version="1.3"`。`TaskSchedulerXmlTests` 会拦截顺序回归。
 - 递归扫描必须按完整路径自然排序，保证同一子文件夹（同一课本）的文件连续；不要改回按文件名优先排序。
-- 任务注册需要当前用户交互式登录，可能受系统任务计划权限限制；失败时必须保留错误提示，不要静默。
+- `schtasks /Create` 与 `/Delete` 需要管理员权限。`WindowsTaskScheduler.Register/Remove` 在非管理员进程中失败时会通过 `runas` 启动自身（`--register-task` / `--remove-task` 内部参数）完成操作，并读取临时结果文件回传状态；不要移除这条 UAC 回退路径。
 - 单文件日程模式：每次触发只播一个文件，播完停止；游标保存在 `AutomationCursorFolder / AutomationCursorIndex`，下一次触发播放下一个。
 - 单文件任务模式启动的进程播完后会自动退出；应用内定时触发则保持主窗口打开。
 - 每个文件结束动作与全部结束后动作是两套独立配置，修改时注意不要混淆。
-- `Program.cs` 使用单实例互斥；新增启动入口时不要绕过。
+- `Program.cs` 使用单实例互斥；仅 `--register-task` / `--remove-task` 这两个 UAC 助手入口在互斥检查之前执行。新增启动入口时不要绕过互斥。
 
 ### 排序
 
@@ -127,7 +127,7 @@ dotnet publish src/LINL/LINL.csproj -c Release -r win-arm64 --self-contained fal
 
 ## 当前已知边界
 
-- 应用内定时依赖程序常驻；Windows 任务计划需要当前用户交互式登录，且注册可能受系统权限限制。
+- 应用内定时依赖程序常驻；Windows 任务计划需要当前用户交互式登录，注册/移除需要管理员授权。
 - 每个日程模式只使用一个每日时间点；支持多星期/多日期，暂不支持同一天多个时间。
 - 播完提示按文件数量而非总时长。
 - 接续文件夹为一次性单跳。

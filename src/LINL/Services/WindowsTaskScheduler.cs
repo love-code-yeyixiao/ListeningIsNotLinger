@@ -1,5 +1,7 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
+using System.Text;
 using System.Xml.Linq;
 using LINL.Models;
 
@@ -22,14 +24,37 @@ public static class WindowsTaskScheduler
             try
             {
                 document.Save(xmlPath);
-                return RunSchtasks(
-                    ["/Create", "/TN", TaskName, "/XML", xmlPath, "/F"],
-                    "注册任务");
+                var result = RegisterXmlFile(xmlPath);
+
+                // schtasks requires an elevated process to create a task.
+                // Re-run only the registration step through UAC; the elevated
+                // helper (same exe, --register-task) writes the result back.
+                // Any non-elevated failure is retried so localized error text
+                // (for example "Access is denied" in different languages)
+                // is not used as the decision signal.
+                if (!result.Success && !Environment.IsPrivilegedProcess)
+                    return RegisterElevated(xmlPath, executablePath);
+
+                return result;
             }
             finally
             {
                 try { File.Delete(xmlPath); } catch { }
             }
+        }
+        catch (Exception ex)
+        {
+            return (false, $"注册任务失败：{ex.Message}");
+        }
+    }
+
+    public static (bool Success, string Message) RegisterXmlFile(string xmlPath)
+    {
+        try
+        {
+            return RunSchtasks(
+                ["/Create", "/TN", TaskName, "/XML", xmlPath, "/F"],
+                "注册任务");
         }
         catch (Exception ex)
         {
@@ -116,7 +141,32 @@ public static class WindowsTaskScheduler
 
     public static (bool Success, string Message) Remove()
     {
-        return RunSchtasks(["/Delete", "/TN", TaskName, "/F"], "移除任务");
+        var result = RemoveTask();
+        if (!result.Success && !Environment.IsPrivilegedProcess)
+        {
+            var executablePath = Environment.ProcessPath ?? string.Empty;
+            if (string.Equals(Path.GetFileName(executablePath), "LINL.exe", StringComparison.OrdinalIgnoreCase)
+                && File.Exists(executablePath))
+            {
+                return RemoveElevated(executablePath);
+            }
+
+            return (false, "移除任务需要管理员权限。请从 LINL.exe 启动程序后再试。");
+        }
+
+        return result;
+    }
+
+    public static (bool Success, string Message) RemoveTask()
+    {
+        try
+        {
+            return RunSchtasks(["/Delete", "/TN", TaskName, "/F"], "移除任务");
+        }
+        catch (Exception ex)
+        {
+            return (false, $"移除任务失败：{ex.Message}");
+        }
     }
 
     public static bool IsRegistered()
@@ -227,6 +277,84 @@ public static class WindowsTaskScheduler
         return null;
     }
 
+    private static (bool Success, string Message) RegisterElevated(string xmlPath, string executablePath)
+    {
+        var resultPath = CreateResultPath();
+        return RunElevatedHelper(
+            executablePath,
+            $"--register-task \"{xmlPath}\" \"{resultPath}\"",
+            resultPath,
+            "注册任务");
+    }
+
+    private static (bool Success, string Message) RemoveElevated(string executablePath)
+    {
+        var resultPath = CreateResultPath();
+        return RunElevatedHelper(
+            executablePath,
+            $"--remove-task \"{resultPath}\"",
+            resultPath,
+            "移除任务");
+    }
+
+    private static string CreateResultPath() =>
+        Path.Combine(Path.GetTempPath(), $"linl-task-result-{Guid.NewGuid():N}.txt");
+
+    private static (bool Success, string Message) RunElevatedHelper(
+        string executablePath,
+        string arguments,
+        string resultPath,
+        string operation)
+    {
+        try
+        {
+            var psi = new ProcessStartInfo(executablePath)
+            {
+                UseShellExecute = true,
+                Verb = "runas",
+                Arguments = arguments,
+                WorkingDirectory = AppContext.BaseDirectory,
+                WindowStyle = ProcessWindowStyle.Hidden
+            };
+
+            using var process = Process.Start(psi);
+            if (process is null)
+                return (false, $"{operation}需要管理员权限，但无法启动授权进程。");
+
+            if (!process.WaitForExit(120_000))
+            {
+                try { process.Kill(); } catch { }
+                return (false, $"等待管理员授权超时，{operation}未完成。");
+            }
+
+            if (!File.Exists(resultPath))
+                return (false, $"管理员授权进程未返回{operation}结果。");
+
+            var lines = File.ReadAllLines(resultPath, Encoding.UTF8);
+            var success = lines.Length > 0 && lines[0].Trim() == "1";
+            var message = lines.Length > 1 ? string.Join(Environment.NewLine, lines.Skip(1)) : string.Empty;
+            if (success)
+                return (true, string.IsNullOrWhiteSpace(message) ? $"{operation}成功。" : message);
+            return (false, string.IsNullOrWhiteSpace(message) ? $"{operation}失败。" : message);
+        }
+        catch (Win32Exception ex) when (ex.NativeErrorCode == 1223)
+        {
+            return (false, $"已取消管理员授权，{operation}未完成。");
+        }
+        catch (Win32Exception ex)
+        {
+            return (false, $"请求管理员权限失败：{ex.Message}");
+        }
+        catch (Exception ex)
+        {
+            return (false, $"管理员{operation}失败：{ex.Message}");
+        }
+        finally
+        {
+            try { File.Delete(resultPath); } catch { }
+        }
+    }
+
     private static (bool Success, string Message) RunSchtasks(
         string[] arguments,
         string operation,
@@ -234,10 +362,12 @@ public static class WindowsTaskScheduler
     {
         try
         {
-            var psi = new ProcessStartInfo("schtasks.exe")
+            var systemDirectory = Environment.SystemDirectory;
+            var psi = new ProcessStartInfo(Path.Combine(systemDirectory, "schtasks.exe"))
             {
                 UseShellExecute = false,
                 CreateNoWindow = true,
+                WorkingDirectory = systemDirectory,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true
             };

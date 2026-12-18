@@ -138,6 +138,7 @@
               <Border Classes="divider" />
               <TextBlock Text="Windows 任务计划" Classes="label" />
               <TextBlock Text="{Binding TaskSchedulerStatus}" Classes="tiny" TextWrapping="Wrap" />
+              <TextBlock Text="应用或移除任务时如无管理员权限，会弹出 UAC 授权。" Classes="tiny" TextWrapping="Wrap" />
               <Grid ColumnDefinitions="*,*">
                 <Button Content="应用任务" Classes="ghost" HorizontalAlignment="Stretch"
                         AutomationProperties.AutomationId="RegisterTaskButton"
