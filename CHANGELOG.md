@@ -4,6 +4,17 @@
 
 ## [Unreleased]
 
+## [0.6.3] - 2026-12-18
+
+### Fixed
+
+- 修复“任务 XML 格式不正确 / 无法切换编码”：任务 XML 改为 UTF-16 LE + BOM，并声明 `encoding="UTF-16"`。`schtasks.exe` 在中文等 ANSI 代码页系统上会拒绝 UTF-8 声明的任务 XML，这是此前 0.6.0/0.6.1 应用失败的实际原因。
+- 触发器元素恢复为真实 Windows 导出顺序：`StartBoundary` → `Enabled` → `ScheduleBy...`。0.6.1 依据的文档 XSD 顺序与实际 `schtasks` 导出格式相反。
+
+### Added
+
+- 新增 `TryWriteTaskXmlFile` 统一写任务 XML；单元测试校验 UTF-16 LE BOM（`FF FE 3C 00`）、`encoding="UTF-16"` 声明和触发器顺序。
+
 ## [0.6.2] - 2026-12-18
 
 ### Fixed

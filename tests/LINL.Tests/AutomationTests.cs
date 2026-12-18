@@ -1,3 +1,5 @@
+using System.Text;
+using System.Xml.Linq;
 using LINL.Models;
 using LINL.Services;
 
@@ -44,7 +46,7 @@ public sealed class SubfolderGroupingTests
 public sealed class TaskSchedulerXmlTests
 {
     [Fact]
-    public void TaskXmlIsSchemaOrderedForEveryRecurrence()
+    public void TaskXmlUsesUtf16LeBomAndWindowsTriggerOrder()
     {
         var folder = Path.Combine(Path.GetTempPath(), "linl-task-xml-tests-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
@@ -87,18 +89,32 @@ public sealed class TaskSchedulerXmlTests
 
             foreach (var settings in cases)
             {
-                var xml = WindowsTaskScheduler.BuildTaskXml(settings, exe, out var error);
+                var xmlPath = Path.Combine(folder, Guid.NewGuid().ToString("N") + ".xml");
+                Assert.True(WindowsTaskScheduler.TryWriteTaskXmlFile(settings, exe, xmlPath, out var writeError), writeError);
+                Assert.True(string.IsNullOrEmpty(writeError), writeError);
 
-                Assert.True(string.IsNullOrEmpty(error), error);
-                Assert.NotEmpty(xml);
+                // schtasks refuses UTF-8 task XML on non-UTF-8 ANSI codepages
+                // (for example Chinese CP936): "The task XML is malformed".
+                // The file must be UTF-16 LE with a BOM and a matching declaration.
+                var bytes = File.ReadAllBytes(xmlPath);
+                Assert.True(bytes.Length > 6);
+                Assert.Equal([0xFF, 0xFE, 0x3C, 0x00, 0x3F, 0x00], bytes[..6]);
+
+                var xml = File.ReadAllText(xmlPath, Encoding.Unicode);
+                Assert.StartsWith("<?xml version=\"1.0\" encoding=\"UTF-16\"?>", xml, StringComparison.Ordinal);
+                Assert.DoesNotContain("encoding=\"UTF-8\"", xml, StringComparison.OrdinalIgnoreCase);
+
+                var built = WindowsTaskScheduler.BuildTaskXml(settings, exe, out var buildError);
+                Assert.True(string.IsNullOrEmpty(buildError), buildError);
+                Assert.Equal(xml, built);
                 Assert.Contains("version=\"1.3\"", xml);
                 Assert.Contains("<Arguments>--scheduled-run</Arguments>", xml);
+                Assert.NotNull(XDocument.Parse(xml));
 
-                // Task Scheduler triggerBaseType is a sequence: Enabled must
-                // come before StartBoundary. Wrong order makes schtasks reject the XML.
-                var enabled = xml.IndexOf("<Enabled>true</Enabled>", StringComparison.Ordinal);
+                // Real Windows task exports place StartBoundary before Enabled.
                 var start = xml.IndexOf("<StartBoundary>", StringComparison.Ordinal);
-                Assert.True(enabled >= 0 && start > enabled, "Enabled must precede StartBoundary in task XML.");
+                var enabled = xml.IndexOf("<Enabled>true</Enabled>", StringComparison.Ordinal);
+                Assert.True(start >= 0 && enabled > start, "StartBoundary must precede the trigger Enabled element.");
             }
         }
         finally

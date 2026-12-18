@@ -10,29 +10,28 @@ namespace LINL.Services;
 public static class WindowsTaskScheduler
 {
     public const string TaskName = "ListeningIsNotLinger Scheduled Playback";
+    private const string TaskXmlDeclaration = "<?xml version=\"1.0\" encoding=\"UTF-16\"?>";
     private static readonly XNamespace Ns = "http://schemas.microsoft.com/windows/2004/02/mit/task";
+    private static readonly Encoding TaskXmlEncoding = new UnicodeEncoding(bigEndian: false, byteOrderMark: true);
 
     public static (bool Success, string Message) Register(AppSettings settings, string executablePath)
     {
         try
         {
-            var document = BuildTaskDocument(settings, executablePath, out var error);
-            if (document is null)
-                return (false, error ?? "日程设置无效。");
-
             var xmlPath = Path.Combine(Path.GetTempPath(), $"linl-task-{Guid.NewGuid():N}.xml");
             try
             {
-                document.Save(xmlPath);
+                if (!TryWriteTaskXmlFile(settings, executablePath, xmlPath, out var error))
+                    return (false, error ?? "日程设置无效。");
+
                 var result = RegisterXmlFile(xmlPath);
 
-                // schtasks requires an elevated process to create a task.
+                // schtasks may require an elevated process to create a task.
                 // Re-run only the registration step through UAC; the elevated
                 // helper (same exe, --register-task) writes the result back.
-                // Any non-elevated failure is retried so localized error text
-                // (for example "Access is denied" in different languages)
-                // is not used as the decision signal.
-                if (!result.Success && !Environment.IsPrivilegedProcess)
+                // XML/encoding errors are reported directly instead of opening
+                // a pointless UAC prompt.
+                if (!result.Success && !Environment.IsPrivilegedProcess && !LooksLikeXmlError(result.Message))
                     return RegisterElevated(xmlPath, executablePath);
 
                 return result;
@@ -64,8 +63,31 @@ public static class WindowsTaskScheduler
 
     public static string BuildTaskXml(AppSettings settings, string executablePath, out string? error)
     {
-        return BuildTaskDocument(settings, executablePath, out error)?.ToString() ?? string.Empty;
+        var document = BuildTaskDocument(settings, executablePath, out error);
+        return document is null ? string.Empty : SerializeTaskXml(document);
     }
+
+    /// <summary>
+    /// Writes the task XML as UTF-16 LE with a BOM, matching the encoding
+    /// schtasks.exe expects. UTF-8 task XML fails on ANSI-codepage Windows
+    /// (for example Chinese CP936) with "The task XML is malformed".
+    /// </summary>
+    public static bool TryWriteTaskXmlFile(
+        AppSettings settings,
+        string executablePath,
+        string xmlPath,
+        out string? error)
+    {
+        var document = BuildTaskDocument(settings, executablePath, out error);
+        if (document is null)
+            return false;
+
+        File.WriteAllText(xmlPath, SerializeTaskXml(document), TaskXmlEncoding);
+        return true;
+    }
+
+    private static string SerializeTaskXml(XDocument document) =>
+        TaskXmlDeclaration + Environment.NewLine + document.ToString();
 
     private static XDocument? BuildTaskDocument(AppSettings settings, string executablePath, out string? error)
     {
@@ -104,7 +126,7 @@ public static class WindowsTaskScheduler
             : $"{Environment.UserDomainName}\\{Environment.UserName}";
 
         return new XDocument(
-            new XDeclaration("1.0", "UTF-8", null),
+            new XDeclaration("1.0", "UTF-16", null),
             new XElement(Ns + "Task", new XAttribute("version", "1.3"),
                 new XElement(Ns + "RegistrationInfo",
                     new XElement(Ns + "Author", "ListeningIsNotLinger"),
@@ -207,11 +229,13 @@ public static class WindowsTaskScheduler
             }
 
             startBoundary = local.DateTime.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture);
+            // Windows exports triggers as StartBoundary, then Enabled.
+            // Keep that canonical order; schtasks is stricter than the XSD here.
             return
             [
                 new XElement(Ns + "TimeTrigger",
-                    new XElement(Ns + "Enabled", "true"),
-                    new XElement(Ns + "StartBoundary", startBoundary))
+                    new XElement(Ns + "StartBoundary", startBoundary),
+                    new XElement(Ns + "Enabled", "true"))
             ];
         }
 
@@ -227,8 +251,8 @@ public static class WindowsTaskScheduler
             return
             [
                 new XElement(Ns + "CalendarTrigger",
-                    new XElement(Ns + "Enabled", "true"),
                     new XElement(Ns + "StartBoundary", startBoundary),
+                    new XElement(Ns + "Enabled", "true"),
                     new XElement(Ns + "ScheduleByWeek",
                         new XElement(Ns + "WeeksInterval", "1"),
                         new XElement(Ns + "DaysOfWeek", days.Select(day => new XElement(Ns + day)))))
@@ -247,8 +271,8 @@ public static class WindowsTaskScheduler
             return
             [
                 new XElement(Ns + "CalendarTrigger",
-                    new XElement(Ns + "Enabled", "true"),
                     new XElement(Ns + "StartBoundary", startBoundary),
+                    new XElement(Ns + "Enabled", "true"),
                     new XElement(Ns + "ScheduleByMonth",
                         new XElement(Ns + "DaysOfMonth", days.Select(day => new XElement(Ns + "Day", day))),
                         new XElement(Ns + "Months", AllMonths())))
@@ -265,8 +289,8 @@ public static class WindowsTaskScheduler
             }
 
             return dates.Select(date => new XElement(Ns + "CalendarTrigger",
-                    new XElement(Ns + "Enabled", "true"),
                     new XElement(Ns + "StartBoundary", startBoundary),
+                    new XElement(Ns + "Enabled", "true"),
                     new XElement(Ns + "ScheduleByMonth",
                         new XElement(Ns + "DaysOfMonth", new XElement(Ns + "Day", date.Day)),
                         new XElement(Ns + "Months", MonthName(date.Month)))))
@@ -299,6 +323,14 @@ public static class WindowsTaskScheduler
 
     private static string CreateResultPath() =>
         Path.Combine(Path.GetTempPath(), $"linl-task-result-{Guid.NewGuid():N}.txt");
+
+    private static bool LooksLikeXmlError(string message)
+    {
+        return message.Contains("XML", StringComparison.OrdinalIgnoreCase)
+            || message.Contains("encoding", StringComparison.OrdinalIgnoreCase)
+            || message.Contains("编码", StringComparison.OrdinalIgnoreCase)
+            || message.Contains("格式", StringComparison.OrdinalIgnoreCase);
+    }
 
     private static (bool Success, string Message) RunElevatedHelper(
         string executablePath,

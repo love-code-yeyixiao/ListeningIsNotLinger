@@ -6,7 +6,7 @@
 
 > Listening is not lingering. 听而不留，专注当下。
 
-当前版本：**v0.6.2 MVP**（.NET 10 + Avalonia 11 + LibVLC）
+当前版本：**v0.6.3 MVP**（.NET 10 + Avalonia 11 + LibVLC）
 
 ## 已实现功能
 
