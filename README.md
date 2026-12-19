@@ -6,7 +6,7 @@
 
 > Listening is not lingering. 听而不留，专注当下。
 
-当前版本：**v0.6.3 MVP**（.NET 10 + Avalonia 11 + LibVLC）
+当前版本：**v0.6.4 MVP**（.NET 10 + Avalonia 11 + LibVLC）
 
 ## 已实现功能
 
@@ -55,7 +55,7 @@
 
 - Windows 10 / 11 x64
 - Windows 11 ARM64
-- [.NET 10 SDK](https://dotnet.microsoft.com/)（运行已编译版本需要对应架构的 .NET 10 Desktop Runtime）
+- [.NET 10 SDK](https://dotnet.microsoft.com/)（light 包运行需要对应架构的 .NET 10 Desktop Runtime；full 包已内置 .NET 10 运行时）
 - 首次构建需要访问 NuGet；播放依靠 NuGet 中的 LibVLC 3 native 运行库（输出目录较大，属正常现象）
 
 ## 构建与运行
@@ -79,15 +79,21 @@ src\LINL\bin\Debug\net10.0\LINL.exe
 dotnet test LINL.slnx
 ```
 
-发布（依赖框架，按架构选择）：
+发布便携包（按架构和 light/full 选择）：
 
 ```powershell
-# Windows x64
-dotnet publish src\LINL\LINL.csproj -c Release -r win-x64 --self-contained false -o publish
+# Windows x64 light：依赖框架，需要 .NET 10 Desktop Runtime
+dotnet publish src\LINL\LINL.csproj -c Release -r win-x64 --self-contained false -o publish\win-x64-light
 
-# Windows ARM64
-dotnet publish src\LINL\LINL.csproj -c Release -r win-arm64 --self-contained false -o publish-arm64
+# Windows x64 full：内置 .NET 10 运行时
+dotnet publish src\LINL\LINL.csproj -c Release -r win-x64 --self-contained true -o publish\win-x64-full
+
+# Windows ARM64 light / full
+dotnet publish src\LINL\LINL.csproj -c Release -r win-arm64 --self-contained false -o publish\win-arm64-light
+dotnet publish src\LINL\LINL.csproj -c Release -r win-arm64 --self-contained true -o publish\win-arm64-full
 ```
+
+安装包由 Inno Setup 编译，脚本位于 `packaging\innosetup\LINL.iss`；GitHub Actions 会自动安装 Inno Setup 并生成 light/full 两套安装包。
 
 > 不要使用单文件发布：LibVLC 需要同目录下的 native 文件夹。
 
@@ -96,17 +102,21 @@ dotnet publish src\LINL\LINL.csproj -c Release -r win-arm64 --self-contained fal
 `main` 推送和 Pull Request 会通过 GitHub Actions 自动执行：
 
 - 还原依赖、Release 构建、全部单元测试
-- 矩阵发布 **Windows x64** 与 **Windows ARM64**
-- 校验 `LINL.exe` 的 PE 架构，裁剪非目标架构的 LibVLC 文件
-- 非 PR 推送上传 `LINL-win-x64-<run>`、`LINL-win-arm64-<run>` 两个 zip 产物
+- 矩阵构建 **Windows x64** 与 **Windows ARM64**，每个架构产出 light/full 两种便携包和 Inno Setup 安装包：
+  - `LINL-<version>-<rid>-light.zip`：light 便携版，框架依赖，需要对应的 .NET 10 Desktop Runtime
+  - `LINL-<version>-<rid>-full.zip`：full 便携版，内置 .NET 10 运行时
+  - `LINL-Setup-<version>-<rid>-light.exe`：light 安装包（Inno Setup）
+  - `LINL-Setup-<version>-<rid>-full.exe`：full 安装包（Inno Setup，内置 .NET 10 运行时）
+- 校验 `LINL.exe` 的 PE 架构，确认 full 包含 .NET 运行时、light 不包含，并裁剪非目标架构的 LibVLC 文件
+- 非 PR 推送上传 `LINL-win-x64-<run>`、`LINL-win-arm64-<run>` 两个产物集合，每个包含该架构的 2 个 zip 和 2 个安装包
 
 构建产物下载：仓库 **Actions** → 对应运行 → 页面底部 **Artifacts**。
 
 手动创建草稿 Release：
 
 1. 打开 **Actions → CI → Run workflow**
-2. 勾选 **Create a draft GitHub release with Windows x64 and ARM64 packages**
-3. 运行完成后到 **Releases** 检查草稿；两个架构的 zip 会自动作为资产上传
+2. 勾选 **Create a draft GitHub release with Windows x64/ARM64 light/full portable and setup packages**
+3. 运行完成后到 **Releases** 检查草稿；4 个便携 zip 和 4 个安装包会自动作为资产上传
 
 草稿标签格式为 `v<version>-ci.<run_number>.<run_attempt>`，不会自动发布正式版本。
 

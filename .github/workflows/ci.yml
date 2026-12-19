@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       create_draft_release:
-        description: "Create a draft GitHub release with Windows x64 and ARM64 packages"
+        description: "Create a draft GitHub release with Windows x64/ARM64 light/full portable and setup packages"
         required: false
         default: false
         type: boolean
@@ -57,7 +57,7 @@ jobs:
     name: Package ${{ matrix.arch }}
     needs: build-test
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -80,6 +80,19 @@ jobs:
             **/*.csproj
             NuGet.Config
 
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          choco upgrade innosetup --no-progress -y
+          if ($LASTEXITCODE -ne 0) {
+            throw "choco upgrade innosetup failed with exit code $LASTEXITCODE."
+          }
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            throw "ISCC.exe not found at $iscc."
+          }
+          Write-Host "Using $iscc"
+
       - name: Read package version
         shell: pwsh
         run: |
@@ -87,42 +100,128 @@ jobs:
           $version = $csproj.Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
           "PACKAGE_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
-      - name: Publish Windows ${{ matrix.arch }}
-        run: dotnet publish src/LINL/LINL.csproj -c Release -r ${{ matrix.rid }} --self-contained false -o publish
+      - name: Publish light packages (framework-dependent)
+        run: dotnet publish src/LINL/LINL.csproj -c Release -r ${{ matrix.rid }} --self-contained false -o publish/light
 
-      - name: Verify executable architecture
+      - name: Publish full packages (bundled .NET 10 runtime)
+        run: dotnet publish src/LINL/LINL.csproj -c Release -r ${{ matrix.rid }} --self-contained true -o publish/full
+
+      - name: Verify packages
         shell: pwsh
         run: |
-          $bytes = [IO.File]::ReadAllBytes("publish/LINL.exe")
-          $peOffset = [BitConverter]::ToInt32($bytes, 0x3C)
-          $machine = [BitConverter]::ToUInt16($bytes, $peOffset + 4)
           $expected = if ("${{ matrix.rid }}" -eq "win-arm64") { 0xAA64 } else { 0x8664 }
-          if ($machine -ne $expected) {
-            throw "LINL.exe machine type 0x$($machine.ToString('X4')) does not match ${{ matrix.rid }} (expected 0x$($expected.ToString('X4')))."
+          foreach ($variant in @("light", "full")) {
+            $exe = "publish/$variant/LINL.exe"
+            if (-not (Test-Path $exe)) {
+              throw "Missing $exe."
+            }
+            $bytes = [IO.File]::ReadAllBytes($exe)
+            $peOffset = [BitConverter]::ToInt32($bytes, 0x3C)
+            $machine = [BitConverter]::ToUInt16($bytes, $peOffset + 4)
+            if ($machine -ne $expected) {
+              throw "$exe machine type 0x$($machine.ToString('X4')) does not match ${{ matrix.rid }} (expected 0x$($expected.ToString('X4')))."
+            }
+          }
+
+          $runtimeFiles = @("coreclr.dll", "hostfxr.dll", "hostpolicy.dll", "System.Private.CoreLib.dll")
+          foreach ($file in $runtimeFiles) {
+            if (Test-Path "publish/light/$file") {
+              throw "Light package unexpectedly contains $file; it must remain framework-dependent."
+            }
+            if (-not (Test-Path "publish/full/$file")) {
+              throw "Full package is missing $file; the .NET 10 runtime was not bundled."
+            }
           }
 
       - name: Trim foreign LibVLC binaries
         shell: pwsh
         run: |
           $keep = "${{ matrix.rid }}"
-          if (Test-Path publish/libvlc) {
-            Get-ChildItem publish/libvlc -Directory |
-              Where-Object { $_.Name -ne $keep } |
-              Remove-Item -Recurse -Force
+          foreach ($variant in @("light", "full")) {
+            $libvlc = "publish/$variant/libvlc"
+            if (Test-Path $libvlc) {
+              Get-ChildItem $libvlc -Directory |
+                Where-Object { $_.Name -ne $keep } |
+                Remove-Item -Recurse -Force
+            }
           }
 
-      - name: Create package
+      - name: Create portable zips and Inno Setup installers
         shell: pwsh
         run: |
-          Copy-Item README.md, LICENSE -Destination publish -Force
-          Compress-Archive -Path publish/* -DestinationPath "LINL-$env:PACKAGE_VERSION-${{ matrix.rid }}.zip" -Force
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          foreach ($variant in @("light", "full")) {
+            Copy-Item README.md, LICENSE -Destination "publish/$variant" -Force
+            $zip = "dist/LINL-$env:PACKAGE_VERSION-${{ matrix.rid }}-$variant.zip"
+            Compress-Archive -Path "publish/$variant/*" -DestinationPath $zip -Force
+          }
 
-      - name: Upload Windows ${{ matrix.arch }} package
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            $iscc = "${env:ProgramFiles}\Inno Setup 6\ISCC.exe"
+          }
+          if (-not (Test-Path $iscc)) {
+            throw "ISCC.exe not found."
+          }
+
+          if ("${{ matrix.rid }}" -eq "win-arm64") {
+            $archAllowed = "arm64"
+            $archMode = "arm64"
+          } else {
+            $archAllowed = "x64compatible"
+            $archMode = "x64compatible"
+          }
+
+          $icon = (Resolve-Path "src/LINL/Assets/linl.ico").Path
+          $license = (Resolve-Path "LICENSE").Path
+          $outputDir = (Resolve-Path "dist").Path
+
+          foreach ($variant in @("light", "full")) {
+            $variantName = if ($variant -eq "light") { "Light" } else { "Full" }
+            $sourceDir = (Resolve-Path "publish/$variant").Path
+            $baseName = "LINL-Setup-$env:PACKAGE_VERSION-${{ matrix.rid }}-$variant"
+
+            & $iscc `
+              "/DAppVersion=$env:PACKAGE_VERSION" `
+              "/DVariantName=$variantName" `
+              "/DSourceDir=$sourceDir" `
+              "/DOutputDir=$outputDir" `
+              "/DOutputBaseFilename=$baseName" `
+              "/DArchAllowed=$archAllowed" `
+              "/DArchMode=$archMode" `
+              "/DIconFile=$icon" `
+              "/DLicenseFile=$license" `
+              "packaging/innosetup/LINL.iss"
+            if ($LASTEXITCODE -ne 0) {
+              throw "ISCC failed for $variant with exit code $LASTEXITCODE."
+            }
+
+            $installer = Join-Path $outputDir "$baseName.exe"
+            if (-not (Test-Path $installer)) {
+              throw "Installer was not created: $installer"
+            }
+          }
+
+          $expectedFiles = @(
+            "dist/LINL-$env:PACKAGE_VERSION-${{ matrix.rid }}-light.zip",
+            "dist/LINL-$env:PACKAGE_VERSION-${{ matrix.rid }}-full.zip",
+            "dist/LINL-Setup-$env:PACKAGE_VERSION-${{ matrix.rid }}-light.exe",
+            "dist/LINL-Setup-$env:PACKAGE_VERSION-${{ matrix.rid }}-full.exe"
+          )
+          foreach ($file in $expectedFiles) {
+            if (-not (Test-Path $file)) {
+              throw "Missing package output: $file"
+            }
+            $size = [math]::Round((Get-Item $file).Length / 1MB, 1)
+            Write-Host "$file ($size MB)"
+          }
+
+      - name: Upload Windows ${{ matrix.arch }} packages
         if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v7
         with:
           name: LINL-${{ matrix.rid }}-${{ github.run_number }}
-          path: LINL-*.zip
+          path: dist/*
           if-no-files-found: error
           retention-days: 14
 
@@ -160,10 +259,13 @@ jobs:
           Automated CI draft build from commit ${{ github.sha }}.
 
           Packages:
-          - Windows x64
-          - Windows ARM64
+          - Windows x64 light: portable zip + Inno Setup installer (framework-dependent, requires .NET 10 Desktop Runtime)
+          - Windows x64 full: portable zip + Inno Setup installer (self-contained, includes .NET 10 runtime)
+          - Windows ARM64 light: portable zip + Inno Setup installer (framework-dependent, requires .NET 10 Desktop Runtime)
+          - Windows ARM64 full: portable zip + Inno Setup installer (self-contained, includes .NET 10 runtime)
 
-          Both packages are framework-dependent and require the matching .NET 10 Desktop Runtime.
+          Light = smaller download, needs the matching .NET 10 Desktop Runtime installed.
+          Full = no runtime prerequisite, larger download.
           "@ | Set-Content -Path release-notes.md -Encoding utf8
 
       - name: Create draft release with assets
@@ -172,9 +274,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $tag = "v$env:PACKAGE_VERSION-ci.${{ github.run_number }}.${{ github.run_attempt }}"
-          $assets = Get-ChildItem release-assets -Filter *.zip | Select-Object -ExpandProperty FullName
-          if ($assets.Count -ne 2) {
-            throw "Expected 2 release assets but found $($assets.Count)."
+          $assets = @(Get-ChildItem release-assets -File | Where-Object { $_.Extension -in '.zip', '.exe' } | Select-Object -ExpandProperty FullName)
+          if ($assets.Count -ne 8) {
+            throw "Expected 8 release assets (2 archs x light/full x zip/setup) but found $($assets.Count)."
           }
           gh release create $tag --draft --target "${{ github.sha }}" `
             --title "LINL v$env:PACKAGE_VERSION (CI draft #${{ github.run_number }})" `

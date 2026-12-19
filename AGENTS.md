@@ -33,16 +33,20 @@ dotnet build LINL.slnx -c Release
 dotnet test tests/LINL.Tests/LINL.Tests.csproj -c Release
 ```
 
-本地发布：
+本地发布（light / full）：
 
 ```powershell
-dotnet publish src/LINL/LINL.csproj -c Release -r win-x64 --self-contained false -o publish
-dotnet publish src/LINL/LINL.csproj -c Release -r win-arm64 --self-contained false -o publish-arm64
+dotnet publish src/LINL/LINL.csproj -c Release -r win-x64 --self-contained false -o publish\win-x64-light
+dotnet publish src/LINL/LINL.csproj -c Release -r win-x64 --self-contained true -o publish\win-x64-full
+dotnet publish src/LINL/LINL.csproj -c Release -r win-arm64 --self-contained false -o publish\win-arm64-light
+dotnet publish src/LINL/LINL.csproj -c Release -r win-arm64 --self-contained true -o publish\win-arm64-full
 ```
 
+- light：框架依赖版，需要对应架构的 .NET 10 Desktop Runtime。
+- full：自包含版，内置 .NET 10 运行时，无需另装运行时。
 - 不要使用单文件发布；LibVLC 需要同目录的 `libvlc/<rid>` native 文件。
-- 发布包为框架依赖版，需要对应架构的 .NET 10 Desktop Runtime。
-- 仓库中的 `publish/`、`bin/`、`obj/` 不提交。
+- 安装包脚本在 `packaging/innosetup/LINL.iss`，由 ISCC 通过 `/D` 传入版本、light/full、源目录、架构等定义；Inno Setup 6.3+ 才支持 ARM64 指令。
+- 仓库中的 `publish/`、`publish-*/`、`dist/`、`bin/`、`obj/` 不提交。
 
 ## 重要行为
 
@@ -102,24 +106,31 @@ dotnet publish src/LINL/LINL.csproj -c Release -r win-arm64 --self-contained fal
 `.github/workflows/ci.yml` 在 `windows-latest` 上运行：
 
 - `build-test`：恢复、Release 构建、单元测试
-- `package`：矩阵构建 `win-x64` 与 `win-arm64`，校验 PE Machine、裁剪其他架构 LibVLC、生成 zip
-- `draft-release`：仅手动 dispatch 且 `create_draft_release=true` 时运行，下载两个包并执行 `gh release create --draft`
+- `package`：矩阵构建 `win-x64` 与 `win-arm64`，每个架构分别发布 light（`--self-contained false`）与 full（`--self-contained true`）；校验 PE Machine 与 full 运行时文件、裁剪其他架构 LibVLC、生成 2 个便携 zip 和 2 个 Inno Setup 安装包
+- `draft-release`：仅手动 dispatch 且 `create_draft_release=true` 时运行，下载全部包并执行 `gh release create --draft`
+
+包命名：
+
+- 便携包：`LINL-<version>-<rid>-light.zip`、`LINL-<version>-<rid>-full.zip`
+- 安装包：`LINL-Setup-<version>-<rid>-light.exe`、`LINL-Setup-<version>-<rid>-full.exe`
 
 手动创建草稿 Release：
 
 1. GitHub → Actions → CI → Run workflow
 2. 勾选 `Create a draft GitHub release...`
-3. 完成后在 Releases 中检查草稿、名称和两个资产
+3. 完成后在 Releases 中检查草稿、名称和 8 个资产（2 架构 × light/full × zip/安装包）
 
 - 草稿标签格式：`v<version>-ci.<run_number>.<run_attempt>`
 - 不要从 CI 自动发布正式 Release；正式发布保留人工操作。
 - 修改版本号时，同步更新 `LINL.csproj`、主界面副标题、README 和 CHANGELOG。
+- CI 通过 `choco upgrade innosetup --no-progress -y` 安装或升级 Inno Setup，再用 `packaging/innosetup/LINL.iss` 编译安装包；x64 使用 `x64compatible`，ARM64 使用 `arm64` 架构指令。
 
 ## 提交前检查清单
 
 - [ ] `dotnet build LINL.slnx -c Release` 无警告/错误
 - [ ] `dotnet test LINL.slnx` 通过
-- [ ] x64 与 ARM64 都能 `dotnet publish`
+- [ ] x64 与 ARM64 都能发布 light 与 full
+- [ ] Inno Setup 脚本可编译 light/full 安装包
 - [ ] 更新 `CHANGELOG.md`（有用户可见变更时）
 - [ ] 更新 README/AGENTS（涉及行为、构建或发布流程时）
 - [ ] 清理本地测试配置与 `portable.mode`

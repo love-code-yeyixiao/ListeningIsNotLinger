@@ -4,6 +4,18 @@
 
 ## [Unreleased]
 
+## [0.6.4] - 2026-12-19
+
+### Added
+
+- GitHub Actions 现在为 Windows x64 与 Windows ARM64 各产出 4 个包：
+  - `LINL-<version>-<rid>-light.zip`：light 便携版，框架依赖，需要 .NET 10 Desktop Runtime。
+  - `LINL-<version>-<rid>-full.zip`：full 便携版，内置 .NET 10 运行时。
+  - `LINL-Setup-<version>-<rid>-light.exe`：Inno Setup light 安装包。
+  - `LINL-Setup-<version>-<rid>-full.exe`：Inno Setup full 安装包（内置 .NET 10 运行时）。
+- 新增 `packaging/innosetup/LINL.iss`，支持按架构和 light/full 变体编译安装包，可选桌面图标。
+- CI 发布前校验 full 包含 .NET 运行时、light 不包含；草稿 Release 会上传全部 8 个资产。
+
 ## [0.6.3] - 2026-12-18
 
 ### Fixed
